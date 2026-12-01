@@ -64,14 +64,13 @@ class _StudentDataPageState extends State<StudentDataPage>
   int _total = 0;
   int _totalPages = 1;
   int _page = 1;
-  final int _limit = 6; // Sesuai Figma: Menampilkan 1–6 per halaman
+  final int _limit = 20; // Sesuai spesifikasi: Menampilkan 1–20 dari N siswa
 
   int? _selectedClassFilter;
-  bool? _selectedStatusFilter; // null = Semua Status, true = Aktif, false = Nonaktif
+  bool? _selectedStatusFilter; // null = Semua, true = Aktif, false = Nonaktif
   bool _isLoading = true;
   String? _errorMessage;
 
-  bool get _canEdit => _activeRole.canEditStudent;
   bool get _hasViewAccess => _activeRole.canViewStudent;
 
   String get _assignedClassName {
@@ -115,6 +114,7 @@ class _StudentDataPageState extends State<StudentDataPage>
   }
 
   void _onSearchChanged(String _) {
+    setState(() {});
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 250), () {
       if (mounted) {
@@ -202,7 +202,7 @@ class _StudentDataPageState extends State<StudentDataPage>
       _shimmerController.stop();
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Gagal memuat data siswa. Silakan coba lagi.';
+        _errorMessage = 'Gagal memuat data siswa. Coba lagi.';
       });
     }
   }
@@ -226,6 +226,7 @@ class _StudentDataPageState extends State<StudentDataPage>
         actorRole: _activeRole,
         assignedClassId: widget.assignedClassIdForWaliKelas,
       );
+      final liveClasses = await widget.apiService.getClassOptions();
       if (!mounted) return;
 
       final updated = await Navigator.push<StudentItem>(
@@ -233,10 +234,12 @@ class _StudentDataPageState extends State<StudentDataPage>
         MaterialPageRoute(
           builder: (_) => StudentDetailPage(
             student: verified,
-            classOptions: widget.classOptions,
+            classOptions:
+                liveClasses.isNotEmpty ? liveClasses : widget.classOptions,
             apiService: widget.apiService,
             currentRole: _activeRole,
             currentUserName: widget.currentUserName,
+            assignedClassIdForWaliKelas: widget.assignedClassIdForWaliKelas,
             onSidebarNavigate: _handleSidebarMenu,
           ),
         ),
@@ -257,6 +260,22 @@ class _StudentDataPageState extends State<StudentDataPage>
             ),
           ),
         );
+      } else if (e.isNotFound) {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => StudentDetailPage(
+              student: student,
+              classOptions: widget.classOptions,
+              apiService: widget.apiService,
+              currentRole: _activeRole,
+              currentUserName: widget.currentUserName,
+              assignedClassIdForWaliKelas: widget.assignedClassIdForWaliKelas,
+              isNotFound: true,
+              onSidebarNavigate: _handleSidebarMenu,
+            ),
+          ),
+        );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -269,37 +288,6 @@ class _StudentDataPageState extends State<StudentDataPage>
           ),
         );
       }
-    }
-  }
-
-  Future<void> _openEditStudent(StudentItem student) async {
-    if (!_canEdit) return;
-
-    final updated = await Navigator.push<StudentItem>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => StudentFormPage(
-          student: student,
-          classOptions: widget.classOptions,
-          apiService: widget.apiService,
-          currentRole: _activeRole,
-          currentUserName: widget.currentUserName,
-          onSidebarNavigate: _handleSidebarMenu,
-        ),
-      ),
-    );
-
-    if (updated != null && mounted) {
-      _fetchStudents();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Data siswa "${updated.name}" berhasil diperbarui (STUDENT_UPDATED tercatat).',
-            style: GoogleFonts.poppins(fontSize: 12.5),
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
     }
   }
 
@@ -321,6 +309,22 @@ class _StudentDataPageState extends State<StudentDataPage>
 
   @override
   Widget build(BuildContext context) {
+    // Redirect penuh ke Halaman "Tidak Punya Akses" (Epic 2, halaman 8)
+    // apabila role Guru, Siswa Inti, atau Siswa mencoba membuka halaman ini.
+    if (!_hasViewAccess) {
+      return AccessDeniedPage(
+        customMessage:
+            'Role "${_activeRole.badgeLabel}" tidak memiliki izin untuk mengakses halaman Daftar Siswa (403 Forbidden).',
+        onBackToDashboard: () {
+          if (Navigator.canPop(context)) {
+            Navigator.of(context).pop();
+          } else {
+            Navigator.pushReplacementNamed(context, '/beranda');
+          }
+        },
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 960;
@@ -396,7 +400,7 @@ class _StudentDataPageState extends State<StudentDataPage>
   }
 
   Widget _buildHeadingSection(bool isWide) {
-    final titleColumn = Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
@@ -408,57 +412,27 @@ class _StudentDataPageState extends State<StudentDataPage>
             letterSpacing: -0.2,
           ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          'Kelola data identitas siswa, penempatan kelas, dan pantau status keaktifan siswa secara terpusat.',
-          style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-        ),
-      ],
-    );
-
-    final readOnlyPill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      decoration: BoxDecoration(
-        color: const Color(0xFFC5C9D0),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.info_outline_rounded, size: 16, color: _textDark),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              'Status siswa bersifat read-only pada modul ini',
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: _textDark,
+        const SizedBox(height: 6),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            const Icon(
+              Icons.info_outline_rounded,
+              size: 15,
+              color: _textMuted,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Data siswa baru muncul otomatis saat siswa mendaftar',
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  color: _textMuted,
+                ),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-
-    if (isWide) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: titleColumn),
-          const SizedBox(width: 16),
-          readOnlyPill,
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        titleColumn,
-        const SizedBox(height: 12),
-        readOnlyPill,
+          ],
+        ),
       ],
     );
   }
@@ -610,7 +584,7 @@ class _StudentDataPageState extends State<StudentDataPage>
         decoration: InputDecoration(
           isCollapsed: true,
           contentPadding: const EdgeInsets.only(right: 12),
-          hintText: 'Cari nama lengkap atau NISN (sebagian kata)...',
+          hintText: 'Cari nama atau NISN...',
           hintStyle: GoogleFonts.poppins(fontSize: 12.5, color: _textSubtle),
           prefixIcon: const Icon(
             Icons.search_rounded,
@@ -720,7 +694,7 @@ class _StudentDataPageState extends State<StudentDataPage>
     );
 
     final totalLabel = Text(
-      'Total: ${_students.length} siswa ditampilkan',
+      'Total: $_total siswa',
       style: GoogleFonts.poppins(fontSize: 12.5, color: _textMuted),
     );
 
@@ -811,9 +785,9 @@ class _StudentDataPageState extends State<StudentDataPage>
       child: Row(
         children: [
           Expanded(
-            flex: 2,
+            flex: 3,
             child: Text(
-              'NISN',
+              'Nama',
               style: GoogleFonts.poppins(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -822,9 +796,9 @@ class _StudentDataPageState extends State<StudentDataPage>
             ),
           ),
           Expanded(
-            flex: 3,
+            flex: 2,
             child: Text(
-              'Nama Lengkap Siswa',
+              'NISN',
               style: GoogleFonts.poppins(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -846,7 +820,7 @@ class _StudentDataPageState extends State<StudentDataPage>
           Expanded(
             flex: 2,
             child: Text(
-              'Status (Read-Only)',
+              'Status',
               style: GoogleFonts.poppins(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -855,7 +829,7 @@ class _StudentDataPageState extends State<StudentDataPage>
             ),
           ),
           Expanded(
-            flex: 4,
+            flex: 1,
             child: Text(
               'Aksi',
               textAlign: TextAlign.right,
@@ -892,6 +866,19 @@ class _StudentDataPageState extends State<StudentDataPage>
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 15),
               child: Row(
                 children: [
+                  // Nama (klik -> Detail)
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      item.name,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _textDark,
+                      ),
+                    ),
+                  ),
+
                   // NISN
                   Expanded(
                     flex: 2,
@@ -900,43 +887,26 @@ class _StudentDataPageState extends State<StudentDataPage>
                       style: GoogleFonts.poppins(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
-                        color: _textDark,
+                        color: _textMuted,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
 
-                  // Nama Lengkap Siswa
+                  // Kelas (atau teks abu-abu "Tanpa Kelas" bila kosong)
                   Expanded(
-                    flex: 3,
+                    flex: 2,
                     child: Text(
-                      item.name,
+                      item.isUnassigned ? 'Tanpa Kelas' : item.className!,
                       style: GoogleFonts.poppins(
                         fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: _textDark,
+                        fontWeight: FontWeight.w400,
+                        color: item.isUnassigned ? _textSubtle : _textDark,
                       ),
                     ),
                   ),
 
-                  // Kelas / Tanpa Kelas pill
-                  Expanded(
-                    flex: 2,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: item.isUnassigned
-                          ? const StudentUnassignedClassBadge()
-                          : Text(
-                              item.className!,
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                color: _textMuted,
-                              ),
-                            ),
-                    ),
-                  ),
-
-                  // Status (Read-Only)
+                  // Status (Badge Aktif/Nonaktif, read-only info)
                   Expanded(
                     flex: 2,
                     child: Align(
@@ -945,60 +915,19 @@ class _StudentDataPageState extends State<StudentDataPage>
                     ),
                   ),
 
-                  // Aksi: Detail Siswa + Edit Data Siswa (hanya Admin/Waka Kurikulum)
-                  Expanded(
-                    flex: 4,
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        InkWell(
-                          borderRadius: BorderRadius.circular(6),
-                          onTap: () => _openDetailStudent(item),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 6,
-                            ),
-                            child: Text(
-                              'Detail Siswa',
-                              style: GoogleFonts.poppins(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: _primaryBlue,
-                              ),
-                            ),
-                          ),
+                  // Aksi (ikon chevron ›)
+                  const Expanded(
+                    flex: 1,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Tooltip(
+                        message: 'Lihat Detail',
+                        child: Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: _textMuted,
                         ),
-                        if (_canEdit)
-                          OutlinedButton(
-                            onPressed: () => _openEditStudent(item),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: _textDark,
-                              backgroundColor: Colors.white,
-                              side: const BorderSide(color: Color(0xFFD1D5DB)),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 9,
-                              ),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                            child: Text(
-                              'Edit Data Siswa',
-                              style: GoogleFonts.poppins(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: _textDark,
-                              ),
-                            ),
-                          ),
-                      ],
+                      ),
                     ),
                   ),
                 ],
@@ -1010,8 +939,8 @@ class _StudentDataPageState extends State<StudentDataPage>
     );
   }
 
-  /// Tampilan kartu ringkas khusus Mobile untuk Wali Kelas (PRD KS-41 & F3.1 P3):
-  /// tanpa tabel lebar, tanpa filter kelas, tanpa tombol edit.
+  /// Tampilan kartu ringkas khusus Mobile untuk Wali Kelas:
+  /// hanya Nama + NISN + Kelas, tanpa field lain dan tanpa tombol apa pun.
   Widget _buildMobileWaliKelasCards() {
     return ListView.separated(
       shrinkWrap: true,
@@ -1021,58 +950,48 @@ class _StudentDataPageState extends State<StudentDataPage>
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
         final item = _students[index];
-        return InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => _openDetailStudent(item),
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFAFC),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _borderColor),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        item.name,
-                        style: GoogleFonts.poppins(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: _textDark,
-                        ),
-                      ),
-                    ),
-                    StudentStatusBadge(isActive: item.isActive),
-                  ],
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFAFAFC),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: _borderColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.name,
+                style: GoogleFonts.poppins(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: _textDark,
                 ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'NISN: ${item.nisn}',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        color: _textMuted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'NISN: ${item.nisn}',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      color: _textMuted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                    Text(
-                      item.className ?? 'Tanpa Kelas',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: _textDark,
-                      ),
+                  ),
+                  Text(
+                    item.isUnassigned ? 'Tanpa Kelas' : item.className!,
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight:
+                          item.isUnassigned ? FontWeight.w400 : FontWeight.w600,
+                      color: item.isUnassigned ? _textSubtle : _textDark,
                     ),
-                  ],
-                ),
-              ],
-            ),
+                  ),
+                ],
+              ),
+            ],
           ),
         );
       },
@@ -1095,15 +1014,15 @@ class _StudentDataPageState extends State<StudentDataPage>
                 opacity: opacity,
                 child: Row(
                   children: [
-                    Expanded(flex: 2, child: _skeletonBar(88)),
                     Expanded(flex: 3, child: _skeletonBar(150)),
+                    Expanded(flex: 2, child: _skeletonBar(88)),
                     Expanded(flex: 2, child: _skeletonBar(70)),
                     Expanded(flex: 2, child: _skeletonBar(64)),
                     Expanded(
-                      flex: 4,
+                      flex: 1,
                       child: Align(
                         alignment: Alignment.centerRight,
-                        child: _skeletonBar(120),
+                        child: _skeletonBar(20),
                       ),
                     ),
                   ],
@@ -1152,7 +1071,7 @@ class _StudentDataPageState extends State<StudentDataPage>
             ),
             const SizedBox(height: 14),
             Text(
-              'Data siswa tidak ditemukan',
+              'Siswa tidak ditemukan',
               style: GoogleFonts.poppins(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w700,
@@ -1161,7 +1080,7 @@ class _StudentDataPageState extends State<StudentDataPage>
             ),
             const SizedBox(height: 6),
             Text(
-              'Coba ubah kata kunci pencarian atau filter yang dipilih.',
+              'Coba ubah kata kunci atau filter',
               style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
               textAlign: TextAlign.center,
             ),
@@ -1211,7 +1130,7 @@ class _StudentDataPageState extends State<StudentDataPage>
             ),
             const SizedBox(height: 14),
             Text(
-              _errorMessage ?? 'Gagal memuat data siswa.',
+              _errorMessage ?? 'Gagal memuat data siswa. Coba lagi.',
               style: GoogleFonts.poppins(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,

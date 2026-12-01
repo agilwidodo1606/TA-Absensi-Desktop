@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/teacher_service.dart';
 import '../widgets/app_sidebar.dart';
 import '../widgets/master_data_top_bar.dart';
+import 'access_denied_page.dart';
 
 /// Halaman Tambah & Edit Data Guru (Epic 3 - F3.2) -> POST /teachers & PATCH /teachers/{id}
 ///
@@ -48,6 +49,7 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
   static const Color _dangerRed = Color(0xFFDC2626);
 
   late final TextEditingController _nipController;
+  final MenuController _subjectMenuController = MenuController();
 
   TeacherItem? _currentTeacher;
   List<TeacherAccountOption> _availableAccounts = [];
@@ -112,8 +114,7 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
       if (!mounted) return;
       setState(() {
         _availableAccounts = accounts;
-        _selectedAccountUserId =
-            accounts.isNotEmpty ? accounts.first.userId : null;
+        _selectedAccountUserId = null;
         _isLoadingAccounts = false;
       });
     } on TeacherApiException catch (e) {
@@ -243,30 +244,33 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
 
     final nip = _nipController.text.trim();
     String? accountErr;
-    String? nipErr;
     String? subjectErr;
 
     if (!_isEditMode && _selectedAccountUserId == null) {
       accountErr = 'Pilih akun guru terlebih dahulu';
     }
 
-    if (nip.isEmpty) {
-      nipErr = 'NIP wajib diisi';
-    }
-
     if (_selectedSubjectIds.isEmpty) {
       subjectErr = 'Pilih minimal 1 mata pelajaran';
+    } else {
+      final hasInactive = _selectedSubjectIds.any((sid) {
+        final match = widget.subjectOptions.where((s) => s.id == sid);
+        return match.isNotEmpty && !match.first.isActive;
+      });
+      if (hasInactive) {
+        subjectErr = 'Mata pelajaran tidak aktif, tidak dapat dipilih';
+      }
     }
 
     setState(() {
       _accountError = accountErr;
-      _nipError = nipErr;
+      _nipError = null;
       _subjectError = subjectErr;
       _bannerError = null;
       _isStaleDataError = false;
     });
 
-    if (accountErr != null || nipErr != null || subjectErr != null) return;
+    if (accountErr != null || subjectErr != null) return;
 
     setState(() => _isSaving = true);
 
@@ -295,7 +299,9 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
       if (!mounted) return;
       setState(() {
         _isSaving = false;
-        if (e.field == 'user_id') {
+        if (e.isDuplicateProfile || e.isNotFound) {
+          _bannerError = e.message;
+        } else if (e.field == 'user_id') {
           _accountError = e.message;
         } else if (e.field == 'nip') {
           _nipError = e.message;
@@ -333,10 +339,28 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
 
   @override
   Widget build(BuildContext context) {
-    final pageTitle = _isEditMode ? 'Edit Data Guru' : 'Tambah Data Guru';
+    if (!widget.currentRole.canAccessTeacherModule) {
+      return AccessDeniedPage(
+        customMessage:
+            'Role "${widget.currentRole.badgeLabel}" tidak memiliki izin untuk mengakses form Data Guru (403 Forbidden).',
+        onBackToDashboard: () {
+          if (Navigator.canPop(context)) {
+            Navigator.of(context).pop();
+          } else {
+            Navigator.pushReplacementNamed(context, '/beranda');
+          }
+        },
+      );
+    }
+
+    final pageTitle = _isEditMode
+        ? 'Ubah Data Guru — ${_currentTeacher!.name}'
+        : 'Tambah Data Guru';
+    final breadcrumbTitle =
+        _isEditMode ? 'Ubah Data Guru' : 'Tambah Data Guru';
     final pageSubtitle = _isEditMode
-        ? 'Perbarui NIP (wajib diisi) dan daftar mata pelajaran yang diampu oleh guru.'
-        : 'Pilih akun ber-role Guru yang belum memiliki profil, lengkapi NIP (wajib), dan tentukan mata pelajaran yang diampu.';
+        ? 'Perbarui NIP (opsional) dan daftar mata pelajaran yang diampu oleh guru.'
+        : 'Pilih akun Guru Mata Pelajaran yang belum memiliki profil, lengkapi NIP (opsional), dan pilih mata pelajaran yang diampu.';
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -366,7 +390,7 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
                   children: [
                     MasterDataTopBar(
                       isWide: isWide,
-                      breadcrumbs: ['Master Data', 'Data Guru', pageTitle],
+                      breadcrumbs: ['Master Data', 'Data Guru', breadcrumbTitle],
                       clickableBreadcrumbs: {'Data Guru': _handleCancel},
                       roleBadgeLabel: widget.currentRole.badgeLabel,
                       userName: widget.currentUserName,
@@ -535,428 +559,629 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
           ),
         ],
 
-        // 1. Bagian Akun Guru: Dropdown (Mode Tambah) vs Read-Only (Mode Edit)
-        if (_isEditMode) ...[
-          _buildReadOnlyAccountSection(),
-        ] else ...[
-          _buildFieldLabel('Akun Guru Terdaftar', required: true),
-          const SizedBox(height: 8),
-          if (_isLoadingAccounts)
-            Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: _borderColor),
-              ),
-              child: Row(
-                children: [
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Memuat daftar akun Guru Mata Pelajaran...',
-                    style: GoogleFonts.poppins(fontSize: 12.5, color: _textMuted),
-                  ),
-                ],
-              ),
-            )
-          else if (noAvailableAccount)
-            // Kotak info wajib PRD F3.2 jika belum ada akun guru_mapel tanpa profil
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEFF6FF),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFBFDBFE)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
+        // Jika mode Tambah dan belum ada akun Guru Mata Pelajaran tersedia:
+        // kotak info biru muda menggantikan seluruh form (form di bawahnya disembunyikan)
+        if (noAvailableAccount) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 1),
+                  child: Icon(
                     Icons.info_outline_rounded,
-                    size: 18,
+                    size: 19,
                     color: Color(0xFF1D4ED8),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Belum ada akun Guru Mata Pelajaran yang tersedia. Minta Admin menambahkannya lewat Manajemen Akun.',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFF1E3A8A),
-                        height: 1.45,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else ...[
-            Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: _accountError != null ? _dangerRed : _inputBorder,
                 ),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<int>(
-                  value: _selectedAccountUserId,
-                  isExpanded: true,
-                  hint: Text(
-                    'Pilih akun Guru Mata Pelajaran...',
-                    style: GoogleFonts.poppins(
-                      fontSize: 12.5,
-                      color: const Color(0xFF9CA3AF),
-                    ),
-                  ),
-                  icon: const Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 20,
-                    color: _textMuted,
-                  ),
-                  style: GoogleFonts.poppins(fontSize: 13, color: _textDark),
-                  items: _availableAccounts
-                      .map(
-                        (acc) => DropdownMenuItem<int>(
-                          value: acc.userId,
-                          child: Text(
-                            acc.dropdownLabel,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: _isSaving
-                      ? null
-                      : (val) => setState(() {
-                            _selectedAccountUserId = val;
-                            _accountError = null;
-                          }),
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Hanya akun ber-role Guru yang belum memiliki profil Data Guru yang dapat disimpan (1 akun = 1 profil).',
-              style: GoogleFonts.poppins(fontSize: 11.5, color: _textMuted),
-            ),
-            if (_accountError != null) _buildErrorText(_accountError!),
-          ],
-        ],
-        const SizedBox(height: 20),
-
-        // 2. Field NIP * (Wajib per PRD Epic 3 v1.1, tidak disyaratkan unik)
-        _buildFieldLabel('NIP', required: true),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 44,
-          child: TextField(
-            controller: _nipController,
-            enabled: !_isSaving && !noAvailableAccount,
-            onChanged: (val) {
-              if (_nipError != null && val.trim().isNotEmpty) {
-                setState(() => _nipError = null);
-              }
-            },
-            style: GoogleFonts.poppins(
-              fontSize: 13,
-              color: _textDark,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: noAvailableAccount
-                  ? const Color(0xFFF8FAFC)
-                  : Colors.white,
-              hintText: 'Contoh: 199005142019031004 atau GTT-20260001',
-              hintStyle: GoogleFonts.poppins(
-                fontSize: 12.5,
-                color: const Color(0xFF9CA3AF),
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 11,
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(
-                  color: _nipError != null ? _dangerRed : _inputBorder,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(
-                  color: _nipError != null ? _dangerRed : _primaryBlueBtn,
-                  width: 1.4,
-                ),
-              ),
-              disabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: _borderColor),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Nomor induk tenaga pengajar internal sekolah (wajib diisi untuk guru PNS maupun non-PNS, tidak harus unik).',
-          style: GoogleFonts.poppins(fontSize: 11.5, color: _textMuted),
-        ),
-        if (_nipError != null) _buildErrorText(_nipError!),
-        const SizedBox(height: 20),
-
-        // 3. Mata Pelajaran yang Diampu * (Multi-select aktif saja, minimal 1)
-        _buildFieldLabel('Mata Pelajaran yang Diampu', required: true),
-        const SizedBox(height: 8),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF8FAFC),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: _subjectError != null
-                  ? _dangerRed
-                  : const Color(0xFFE2E8F0),
-            ),
-          ),
-          child: activeSubjects.isEmpty
-              ? Text(
-                  'Belum ada mata pelajaran aktif tersedia.',
-                  style: GoogleFonts.poppins(fontSize: 12.5, color: _textMuted),
-                )
-              : LayoutBuilder(
-                  builder: (context, box) {
-                    final twoCols = box.maxWidth >= 460;
-                    final itemWidth =
-                        twoCols ? (box.maxWidth - 12) / 2 : box.maxWidth;
-                    return Wrap(
-                      spacing: 12,
-                      runSpacing: 10,
-                      children: activeSubjects.map((subject) {
-                        final selected =
-                            _selectedSubjectIds.contains(subject.id);
-                        return SizedBox(
-                          width: itemWidth,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: (_isSaving || noAvailableAccount)
-                                ? null
-                                : () {
-                                    setState(() {
-                                      if (selected) {
-                                        _selectedSubjectIds.remove(subject.id);
-                                      } else {
-                                        _selectedSubjectIds.add(subject.id);
-                                      }
-                                      if (_selectedSubjectIds.isNotEmpty) {
-                                        _subjectError = null;
-                                      }
-                                    });
-                                  },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 5,
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    selected
-                                        ? Icons.check_circle_rounded
-                                        : Icons.radio_button_unchecked_rounded,
-                                    size: 19,
-                                    color: selected
-                                        ? _primaryBlueBtn
-                                        : const Color(0xFFCBD5E1),
-                                  ),
-                                  const SizedBox(width: 9),
-                                  Expanded(
-                                    child: Text(
-                                      subject.codeAndName,
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 12.5,
-                                        fontWeight: selected
-                                            ? FontWeight.w600
-                                            : FontWeight.w400,
-                                        color: _textDark,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    );
-                  },
-                ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Hanya mata pelajaran aktif yang muncul dalam daftar pilihan ini (pilih minimal 1).',
-          style: GoogleFonts.poppins(fontSize: 11.5, color: _textMuted),
-        ),
-        if (_subjectError != null) _buildErrorText(_subjectError!),
-
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 20),
-          child: Divider(height: 1, color: _borderColor),
-        ),
-
-        // Footer: catatan kiri + tombol Batal (hijau) & Simpan (biru) sesuai Figma
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              'Tidak ada opsi hapus profil secara terpisah.',
-              style: GoogleFonts.poppins(fontSize: 12, color: _textMuted),
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ElevatedButton(
-                  onPressed: _isSaving ? null : _handleCancel,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _cancelGreenBtn,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 22,
-                      vertical: 12,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
+                const SizedBox(width: 10),
+                Expanded(
                   child: Text(
-                    'Batal',
+                    'Belum ada akun Guru Mata Pelajaran yang tersedia. Minta Admin menambahkannya lewat Manajemen Akun.',
                     style: GoogleFonts.poppins(
                       fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
+                      color: const Color(0xFF1E3A8A),
+                      height: 1.5,
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                ElevatedButton(
-                  onPressed:
-                      (_isSaving || noAvailableAccount) ? null : _handleSave,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _primaryBlueBtn,
-                    foregroundColor: Colors.white,
-                    disabledBackgroundColor: const Color(0xFF93C5FD),
-                    disabledForegroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 12,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  child: _isSaving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Text(
-                          'Simpan',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
                 ),
               ],
             ),
+          ),
+        ] else ...[
+          // 1. Bagian Akun Guru: Dropdown "Pilih Akun Guru" (Tambah) vs Nama Read-Only (Ubah)
+          if (_isEditMode) ...[
+            _buildReadOnlyAccountSection(),
+          ] else ...[
+            _buildFieldLabel('Pilih Akun Guru', required: true),
+            const SizedBox(height: 8),
+            if (_isLoadingAccounts)
+              Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: _borderColor),
+                ),
+                child: Row(
+                  children: [
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Memuat daftar akun Guru Mata Pelajaran...',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12.5,
+                        color: _textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else ...[
+              Container(
+                constraints: const BoxConstraints(minHeight: 46),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: _accountError != null ? _dangerRed : _inputBorder,
+                  ),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    value: _selectedAccountUserId,
+                    isExpanded: true,
+                    itemHeight: null,
+                    hint: Text(
+                      'Pilih akun Guru Mata Pelajaran...',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12.5,
+                        color: const Color(0xFF9CA3AF),
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 20,
+                      color: _textMuted,
+                    ),
+                    style: GoogleFonts.poppins(fontSize: 13, color: _textDark),
+                    selectedItemBuilder: (context) {
+                      return _availableAccounts.map((acc) {
+                        return Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            acc.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: _textDark,
+                            ),
+                          ),
+                        );
+                      }).toList();
+                    },
+                    items: _availableAccounts.map((acc) {
+                      return DropdownMenuItem<int>(
+                        value: acc.userId,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                acc.name,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: _textDark,
+                                ),
+                              ),
+                              Text(
+                                acc.email,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11.5,
+                                  color: _textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: _isSaving
+                        ? null
+                        : (val) => setState(() {
+                              _selectedAccountUserId = val;
+                              _accountError = null;
+                            }),
+                  ),
+                ),
+              ),
+              if (_accountError != null) _buildErrorText(_accountError!),
+            ],
           ],
+          const SizedBox(height: 20),
+
+          // 2. Input NIP (opsional) — placeholder "Opsional", label diberi akhiran "(opsional)" abu-abu
+          _buildFieldLabel('NIP', required: false, optionalSuffix: true),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 44,
+            child: TextField(
+              controller: _nipController,
+              enabled: !_isSaving,
+              onChanged: (_) {
+                if (_nipError != null) {
+                  setState(() => _nipError = null);
+                }
+              },
+              style: GoogleFonts.poppins(
+                fontSize: 13,
+                color: _textDark,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: Colors.white,
+                hintText: 'Opsional',
+                hintStyle: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  color: const Color(0xFF9CA3AF),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(
+                    color: _nipError != null ? _dangerRed : _inputBorder,
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(
+                    color: _nipError != null ? _dangerRed : _primaryBlueBtn,
+                    width: 1.4,
+                  ),
+                ),
+                disabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: _borderColor),
+                ),
+              ),
+            ),
+          ),
+          if (_nipError != null) _buildErrorText(_nipError!),
+          const SizedBox(height: 20),
+
+          // 3. Multi-select Mata Pelajaran — checkbox di dalam dropdown, hanya mata pelajaran aktif
+          _buildFieldLabel('Mata Pelajaran', required: true),
+          const SizedBox(height: 8),
+          _buildSubjectsMultiSelectDropdown(activeSubjects),
+          if (_subjectError != null) _buildErrorText(_subjectError!),
+
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Divider(height: 1, color: _borderColor),
+          ),
+
+          // Footer: tombol Batal & Simpan (posisi sama antara Tambah dan Ubah)
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Tidak ada opsi hapus profil secara terpisah.',
+                style: GoogleFonts.poppins(fontSize: 12, color: _textMuted),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ElevatedButton(
+                    onPressed: _isSaving ? null : _handleCancel,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _cancelGreenBtn,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    child: Text(
+                      'Batal',
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ElevatedButton(
+                    onPressed: _isSaving ? null : _handleSave,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _primaryBlueBtn,
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: const Color(0xFF93C5FD),
+                      disabledForegroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    child: _isSaving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                            'Simpan',
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Multi-select Mata Pelajaran: checkbox di dalam dropdown (hanya mata pelajaran aktif)
+  Widget _buildSubjectsMultiSelectDropdown(
+    List<SubjectOptionItem> activeSubjects,
+  ) {
+    final selectedSubjects = activeSubjects
+        .where((s) => _selectedSubjectIds.contains(s.id))
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        MenuAnchor(
+          controller: _subjectMenuController,
+          style: MenuStyle(
+            backgroundColor: const WidgetStatePropertyAll(Colors.white),
+            surfaceTintColor: const WidgetStatePropertyAll(Colors.white),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: const BorderSide(color: _borderColor),
+              ),
+            ),
+          ),
+          builder: (context, controller, child) {
+            return InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: _isSaving
+                  ? null
+                  : () {
+                      if (controller.isOpen) {
+                        controller.close();
+                      } else {
+                        controller.open();
+                      }
+                    },
+              child: Container(
+                width: double.infinity,
+                constraints: const BoxConstraints(minHeight: 44),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: _subjectError != null ? _dangerRed : _inputBorder,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: selectedSubjects.isEmpty
+                          ? Text(
+                              'Pilih mata pelajaran...',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12.5,
+                                color: const Color(0xFF9CA3AF),
+                              ),
+                            )
+                          : Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: selectedSubjects.map((subject) {
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEFF6FF),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    subject.name,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: const Color(0xFF1D4ED8),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 20,
+                      color: _textMuted,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+          menuChildren: [
+            Container(
+              width: 360,
+              constraints: const BoxConstraints(maxHeight: 280),
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: activeSubjects.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Text(
+                        'Belum ada mata pelajaran aktif tersedia.',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12.5,
+                          color: _textMuted,
+                        ),
+                      ),
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Pilih Mata Pelajaran',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: _textDark,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(4),
+                                onTap: () => _subjectMenuController.close(),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  child: Text(
+                                    'Selesai',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: _primaryBlueBtn,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Divider(height: 1, color: _borderColor),
+                        Flexible(
+                          child: SingleChildScrollView(
+                            primary: false,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: activeSubjects.map((subject) {
+                                final isChecked =
+                                    _selectedSubjectIds.contains(subject.id);
+                                return InkWell(
+                                  onTap: _isSaving
+                                      ? null
+                                      : () {
+                                          setState(() {
+                                            if (isChecked) {
+                                              _selectedSubjectIds
+                                                  .remove(subject.id);
+                                            } else {
+                                              _selectedSubjectIds
+                                                  .add(subject.id);
+                                            }
+                                            if (_selectedSubjectIds.isNotEmpty) {
+                                              _subjectError = null;
+                                            }
+                                          });
+                                        },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: Checkbox(
+                                            value: isChecked,
+                                            activeColor: _primaryBlueBtn,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                            onChanged: _isSaving
+                                                ? null
+                                                : (val) {
+                                                    setState(() {
+                                                      if (val == true) {
+                                                        _selectedSubjectIds
+                                                            .add(subject.id);
+                                                      } else {
+                                                        _selectedSubjectIds
+                                                            .remove(subject.id);
+                                                      }
+                                                      if (_selectedSubjectIds
+                                                          .isNotEmpty) {
+                                                        _subjectError = null;
+                                                      }
+                                                    });
+                                                  },
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            subject.codeAndName,
+                                            style: GoogleFonts.poppins(
+                                              fontSize: 12.5,
+                                              fontWeight: isChecked
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w400,
+                                              color: _textDark,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Hanya menampilkan mata pelajaran aktif (pilih minimal 1).',
+          style: GoogleFonts.poppins(fontSize: 11.5, color: _textMuted),
         ),
       ],
     );
   }
 
-  /// Mode Edit: Nama & Email guru berasal dari akun (read-only per PRD F3.2).
+  /// Mode Ubah: Nama tampil read-only (teks biasa, bukan input),
+  /// dengan ikon gembok + keterangan "Diubah lewat Manajemen Akun".
   Widget _buildReadOnlyAccountSection() {
     final teacher = _currentTeacher!;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel('Nama', required: false),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Row(
             children: [
-              const Icon(
-                Icons.lock_outline_rounded,
-                size: 15,
-                color: _textMuted,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Akun Guru Terdaftar (Read-Only)',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: _textMuted,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      teacher.name,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: _textDark,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.lock_outline_rounded,
+                          size: 13.5,
+                          color: _textMuted,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Diubah lewat Manajemen Akun',
+                          style: GoogleFonts.poppins(
+                            fontSize: 11.5,
+                            color: _textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 10),
               MasterDataStatusBadge(isActive: teacher.isActive),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            teacher.name,
-            style: GoogleFonts.poppins(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: _textDark,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            teacher.email,
-            style: GoogleFonts.poppins(fontSize: 12.5, color: _textMuted),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Nama, email, role, dan status akun dikelola melalui Manajemen Akun (Epic 2).',
-            style: GoogleFonts.poppins(
-              fontSize: 11,
-              color: const Color(0xFF9CA3AF),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _buildFieldLabel(String label, {required bool required}) {
+  Widget _buildFieldLabel(
+    String label, {
+    required bool required,
+    bool optionalSuffix = false,
+  }) {
     return Text.rich(
       TextSpan(
         text: label,
@@ -965,14 +1190,22 @@ class _TeacherFormPageState extends State<TeacherFormPage> {
           fontWeight: FontWeight.w600,
           color: _textDark,
         ),
-        children: required
-            ? const [
-                TextSpan(
-                  text: ' *',
-                  style: TextStyle(color: _dangerRed),
-                ),
-              ]
-            : null,
+        children: [
+          if (required)
+            const TextSpan(
+              text: ' *',
+              style: TextStyle(color: _dangerRed),
+            ),
+          if (optionalSuffix)
+            TextSpan(
+              text: ' (opsional)',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+                color: _textMuted,
+              ),
+            ),
+        ],
       ),
     );
   }

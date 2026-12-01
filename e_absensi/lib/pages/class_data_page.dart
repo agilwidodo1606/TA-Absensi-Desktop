@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../services/class_service.dart';
 import '../widgets/app_sidebar.dart';
+import '../widgets/entity_confirm_dialog.dart';
 import '../widgets/master_data_navigator.dart';
 import '../widgets/master_data_top_bar.dart';
 import 'access_denied_page.dart';
@@ -106,6 +107,7 @@ class _ClassDataPageState extends State<ClassDataPage>
   }
 
   void _onSearchChanged(String _) {
+    setState(() {});
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 250), () {
       if (mounted) _fetchClasses(targetPage: 1);
@@ -174,7 +176,7 @@ class _ClassDataPageState extends State<ClassDataPage>
       _shimmerController.stop();
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Gagal memuat data kelas. Silakan coba lagi.';
+        _errorMessage = 'Gagal memuat data kelas. Coba lagi.';
       });
     }
   }
@@ -189,14 +191,24 @@ class _ClassDataPageState extends State<ClassDataPage>
     _fetchClasses(targetPage: 1);
   }
 
+  Future<List<AcademicYearOption>> _resolveLatestAcademicYears() async {
+    try {
+      final latest = await widget.apiService.getAcademicYearOptions();
+      if (latest.isNotEmpty) return latest;
+    } catch (_) {}
+    return widget.academicYearOptions;
+  }
+
   Future<void> _openCreateClass() async {
     if (!_canManage) return;
+    final latestYears = await _resolveLatestAcademicYears();
+    if (!mounted) return;
     final created = await Navigator.push<ClassItem>(
       context,
       MaterialPageRoute(
         builder: (_) => ClassFormPage(
           apiService: widget.apiService,
-          academicYearOptions: widget.academicYearOptions,
+          academicYearOptions: latestYears,
           currentRole: _activeRole,
           currentUserName: widget.currentUserName,
           onSidebarNavigate: _handleSidebarMenu,
@@ -225,6 +237,7 @@ class _ClassDataPageState extends State<ClassDataPage>
         actorRole: _activeRole,
         assignedClassIdForStudent: widget.assignedClassIdForStudent,
       );
+      final latestYears = await _resolveLatestAcademicYears();
       if (!mounted) return;
 
       final result = await Navigator.push<ClassDetailResult>(
@@ -232,7 +245,7 @@ class _ClassDataPageState extends State<ClassDataPage>
         MaterialPageRoute(
           builder: (_) => ClassDetailPage(
             classItem: verified,
-            academicYearOptions: widget.academicYearOptions,
+            academicYearOptions: latestYears,
             apiService: widget.apiService,
             currentRole: _activeRole,
             currentUserName: widget.currentUserName,
@@ -269,13 +282,15 @@ class _ClassDataPageState extends State<ClassDataPage>
 
   Future<void> _openEditClass(ClassItem item) async {
     if (!_canManage) return;
+    final latestYears = await _resolveLatestAcademicYears();
+    if (!mounted) return;
     final updated = await Navigator.push<ClassItem>(
       context,
       MaterialPageRoute(
         builder: (_) => ClassFormPage(
           classItem: item,
           apiService: widget.apiService,
-          academicYearOptions: widget.academicYearOptions,
+          academicYearOptions: latestYears,
           currentRole: _activeRole,
           currentUserName: widget.currentUserName,
           onSidebarNavigate: _handleSidebarMenu,
@@ -300,163 +315,78 @@ class _ClassDataPageState extends State<ClassDataPage>
   Future<void> _confirmToggleActive(ClassItem item) async {
     if (!_canManage) return;
     final nextActive = !item.isActive;
-    final actionLabel = nextActive ? 'Aktifkan' : 'Nonaktifkan';
 
-    final confirmed = await showDialog<bool>(
+    final outcome = await EntityConfirmDialog.show<ClassItem>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text(
-          '$actionLabel Kelas "${item.name}"?',
-          style: GoogleFonts.poppins(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: _textDark,
-          ),
-        ),
-        content: Text(
-          nextActive
-              ? 'Kelas ini akan kembali aktif pada dropdown penempatan siswa & jadwal.'
-              : 'Kelas nonaktif akan disembunyikan dari pilihan aktif tanpa menghapus riwayat historisnya.',
-          style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
-              'Batal',
-              style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: nextActive ? _successGreen : _dangerRed,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: Text(
-              'Ya, $actionLabel',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-    try {
-      await widget.apiService.setClassActive(
+      kind: EntityKind.kelas,
+      actionType: nextActive
+          ? EntityActionType.activate
+          : EntityActionType.deactivate,
+      itemName: item.name,
+      isCurrentlyActive: item.isActive,
+      mapError: mapClassConfirmError,
+      onConfirm: () => widget.apiService.setClassActive(
         id: item.id,
         isActive: nextActive,
         updatedAt: item.updatedAt,
         actorRole: _activeRole,
-      );
-      if (!mounted) return;
-      _fetchClasses();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Kelas "${item.name}" berhasil di${nextActive ? 'aktifkan' : 'nonaktifkan'} (CLASS_UPDATED tercatat).',
-            style: GoogleFonts.poppins(fontSize: 12.5),
-          ),
-          behavior: SnackBarBehavior.floating,
+      ),
+    );
+
+    if (outcome == null || !mounted) return;
+    _fetchClasses();
+    if (outcome.reloadRequired) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Kelas "${item.name}" berhasil di${nextActive ? 'aktifkan' : 'nonaktifkan'} (CLASS_UPDATED tercatat).',
+          style: GoogleFonts.poppins(fontSize: 12.5),
         ),
-      );
-    } on ClassApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message, style: GoogleFonts.poppins(fontSize: 12.5)),
-          backgroundColor: _dangerRed,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _confirmDeleteClass(ClassItem item) async {
     if (!_canManage || !item.canBeDeletedPermanently) return;
 
-    final confirmed = await showDialog<bool>(
+    final outcome = await EntityConfirmDialog.show<ClassItem?>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text(
-          'Hapus Permanen Kelas "${item.name}"?',
-          style: GoogleFonts.poppins(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: _textDark,
-          ),
-        ),
-        content: Text(
-          'Kelas ini belum memiliki siswa maupun riwayat. Yakin ingin menghapus kelas secara permanen?',
-          style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
-              'Batal',
-              style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _dangerRed,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: Text(
-              'Hapus Permanen',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
+      kind: EntityKind.kelas,
+      actionType: EntityActionType.delete,
+      itemName: item.name,
+      isCurrentlyActive: item.isActive,
+      mapError: mapClassConfirmError,
+      onConfirm: () async {
+        await widget.apiService.deleteClass(
+          id: item.id,
+          updatedAt: item.updatedAt,
+          actorRole: _activeRole,
+        );
+        return null;
+      },
+      onDeactivateInstead: () => widget.apiService.setClassActive(
+        id: item.id,
+        isActive: false,
+        updatedAt: item.updatedAt,
+        actorRole: _activeRole,
       ),
     );
 
-    if (confirmed != true || !mounted) return;
-    try {
-      await widget.apiService.deleteClass(
-        id: item.id,
-        actorRole: _activeRole,
-      );
-      if (!mounted) return;
-      _fetchClasses();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Kelas "${item.name}" berhasil dihapus permanen (CLASS_DELETED tercatat).',
-            style: GoogleFonts.poppins(fontSize: 12.5),
-          ),
-          behavior: SnackBarBehavior.floating,
+    if (outcome == null || !mounted) return;
+    _fetchClasses();
+    if (outcome.reloadRequired) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          outcome.deactivatedInstead
+              ? 'Kelas "${item.name}" berhasil dinonaktifkan (CLASS_UPDATED tercatat).'
+              : 'Kelas "${item.name}" berhasil dihapus permanen (CLASS_DELETED tercatat).',
+          style: GoogleFonts.poppins(fontSize: 12.5),
         ),
-      );
-    } on ClassApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message, style: GoogleFonts.poppins(fontSize: 12.5)),
-          backgroundColor: _dangerRed,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   void _handleSidebarMenu(String menu) {
@@ -477,6 +407,20 @@ class _ClassDataPageState extends State<ClassDataPage>
 
   @override
   Widget build(BuildContext context) {
+    if (!_activeRole.canViewClass) {
+      return AccessDeniedPage(
+        customMessage:
+            'Anda tidak memiliki izin untuk mengakses modul Data Master Kelas (403 Forbidden).',
+        onBackToDashboard: () {
+          if (Navigator.canPop(context)) {
+            Navigator.of(context).pop();
+          } else {
+            Navigator.pushReplacementNamed(context, '/beranda');
+          }
+        },
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 960;
@@ -787,9 +731,9 @@ class _ClassDataPageState extends State<ClassDataPage>
       value: _selectedGradeFilter,
       items: const [
         DropdownMenuItem(value: null, child: Text('Semua Tingkat')),
-        DropdownMenuItem(value: 10, child: Text('Kelas X')),
-        DropdownMenuItem(value: 11, child: Text('Kelas XI')),
-        DropdownMenuItem(value: 12, child: Text('Kelas XII')),
+        DropdownMenuItem(value: 10, child: Text('10')),
+        DropdownMenuItem(value: 11, child: Text('11')),
+        DropdownMenuItem(value: 12, child: Text('12')),
       ],
       onChanged: (val) {
         setState(() => _selectedGradeFilter = val);
@@ -1084,27 +1028,36 @@ class _ClassDataPageState extends State<ClassDataPage>
                   Expanded(
                     flex: 3,
                     child: Text(
-                      item.waliKelasName ?? 'Belum Ditentukan',
+                      item.waliKelasName ?? 'Belum ditentukan',
                       style: GoogleFonts.poppins(
                         fontSize: 13,
                         color: item.waliKelasName == null
                             ? _textSubtle
                             : _textDark,
-                        fontStyle: item.waliKelasName == null
-                            ? FontStyle.italic
-                            : FontStyle.normal,
                       ),
                     ),
                   ),
                   Expanded(
                     flex: 2,
-                    child: Text(
-                      '${item.studentCount} siswa',
-                      style: GoogleFonts.poppins(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: _textDark,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.people_outline_rounded,
+                          size: 16,
+                          color: _textMuted,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '${item.studentCount}',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: _textDark,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   Expanded(
@@ -1272,17 +1225,33 @@ class _ClassDataPageState extends State<ClassDataPage>
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  '${item.gradeLabel} · ${item.academicYearName} · ${item.studentCount} siswa',
-                  style: GoogleFonts.poppins(fontSize: 12, color: _textMuted),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 4,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      'Tingkat ${item.gradeLabel} · ${item.academicYearName} ·',
+                      style: GoogleFonts.poppins(fontSize: 12, color: _textMuted),
+                    ),
+                    const Icon(
+                      Icons.people_outline_rounded,
+                      size: 14,
+                      color: _textMuted,
+                    ),
+                    Text(
+                      '${item.studentCount}',
+                      style: GoogleFonts.poppins(fontSize: 12, color: _textMuted),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Wali Kelas: ${item.waliKelasName ?? 'Belum Ditentukan'}',
+                  'Wali Kelas: ${item.waliKelasName ?? 'Belum ditentukan'}',
                   style: GoogleFonts.poppins(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
-                    color: _textDark,
+                    color: item.waliKelasName == null ? _textSubtle : _textDark,
                   ),
                 ),
               ],
@@ -1368,7 +1337,7 @@ class _ClassDataPageState extends State<ClassDataPage>
             ),
             const SizedBox(height: 14),
             Text(
-              'Data kelas tidak ditemukan',
+              'Kelas tidak ditemukan',
               style: GoogleFonts.poppins(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w700,
@@ -1377,7 +1346,7 @@ class _ClassDataPageState extends State<ClassDataPage>
             ),
             const SizedBox(height: 6),
             Text(
-              'Coba ubah kata kunci pencarian atau filter yang dipilih.',
+              'Coba ubah kata kunci atau filter',
               style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
               textAlign: TextAlign.center,
             ),
@@ -1427,7 +1396,7 @@ class _ClassDataPageState extends State<ClassDataPage>
             ),
             const SizedBox(height: 14),
             Text(
-              _errorMessage ?? 'Gagal memuat data kelas.',
+              _errorMessage ?? 'Gagal memuat data kelas. Coba lagi.',
               style: GoogleFonts.poppins(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,

@@ -1,3 +1,5 @@
+import 'class_service.dart';
+import 'session.dart';
 import 'student_service.dart';
 
 /// Implementasi dummy backend-ready untuk modul Data Master Siswa (Epic 3 - F3.1).
@@ -6,28 +8,80 @@ import 'student_service.dart';
 /// pencarian parsial case-insensitive, filter kelas & status, pagination nyata,
 /// validasi NISN (10 digit & unik), penolakan kelas nonaktif (422),
 /// optimistic locking via `updatedAt` (409 STALE_DATA), cakupan Wali Kelas (403),
-/// serta pencatatan event `STUDENT_UPDATED`.
+/// sinkronisasi `users.name`, serta pencatatan event `STUDENT_UPDATED`.
 class DummyStudentApiService implements StudentApiService {
-  DummyStudentApiService({this.simulatedDelay = const Duration(milliseconds: 220)})
-      : _classes = _buildInitialClasses(),
+  DummyStudentApiService({
+    this.simulatedDelay = const Duration(milliseconds: 220),
+    this.classService,
+  })  : _classes = _buildInitialClasses(),
         _students = _buildInitialStudents();
 
   /// Instance singleton untuk prototype & navigasi antar-halaman agar perubahan
   /// data tersimpan selama sesi aplikasi berjalan.
-  static final DummyStudentApiService shared = DummyStudentApiService();
+  static final DummyStudentApiService shared = DummyStudentApiService(
+    classService: DummyClassApiService.shared,
+  );
 
   final Duration simulatedDelay;
+  final ClassApiService? classService;
   final List<ClassOptionItem> _classes;
   final List<StudentItem> _students;
   final List<StudentActivityLog> _activityLogs = [];
+  final Map<int, String> _syncedUserNamesById = {};
+  final Map<String, String> _syncedUserNamesByEmail = {};
 
   /// Dapat diaktifkan saat pengujian untuk menyimulasikan error jaringan (Error State).
   bool simulateNextFetchError = false;
 
-  List<ClassOptionItem> get allClasses => List.unmodifiable(_classes);
+  List<ClassOptionItem> _currentClasses() {
+    if (classService is! DummyClassApiService) {
+      return _classes;
+    }
+    final live = (classService as DummyClassApiService).allClassesSnapshot;
+    final merged = List<ClassOptionItem>.from(_classes);
+    for (final cls in live) {
+      if (cls.id < 100 && cls.academicYearName != '2026/2027') {
+        continue;
+      }
+      final byId = merged.indexWhere((c) => c.id == cls.id && cls.id >= 100);
+      final byName = merged.indexWhere(
+        (c) => c.name.trim().toLowerCase() == cls.name.trim().toLowerCase(),
+      );
+      final targetIdx = byId != -1 ? byId : byName;
+      final option = ClassOptionItem(
+        id: cls.id >= 100
+            ? cls.id
+            : (targetIdx != -1 ? merged[targetIdx].id : cls.id),
+        name: cls.name,
+        isActive: cls.isActive,
+        waliKelasName: cls.waliKelasName,
+        academicYear: cls.academicYearName,
+      );
+      if (targetIdx != -1) {
+        merged[targetIdx] = option;
+      } else if (cls.id >= 100) {
+        merged.add(option);
+      }
+    }
+    return merged;
+  }
+
+  List<ClassOptionItem> get allClasses => List.unmodifiable(_currentClasses());
   List<ClassOptionItem> get activeClasses =>
-      List.unmodifiable(_classes.where((c) => c.isActive));
+      List.unmodifiable(_currentClasses().where((c) => c.isActive));
   List<StudentActivityLog> get activityLogs => List.unmodifiable(_activityLogs);
+  Map<int, String> get syncedUserNames =>
+      Map.unmodifiable(_syncedUserNamesById);
+
+  String? getSyncedUserName({int? userId, String? email}) {
+    if (userId != null && _syncedUserNamesById.containsKey(userId)) {
+      return _syncedUserNamesById[userId];
+    }
+    if (email != null) {
+      return _syncedUserNamesByEmail[email.trim().toLowerCase()];
+    }
+    return null;
+  }
 
   static List<ClassOptionItem> _buildInitialClasses() => const [
         ClassOptionItem(
@@ -435,12 +489,129 @@ class DummyStudentApiService implements StudentApiService {
             ),
           ],
         ),
+        const StudentItem(
+          id: 19,
+          userId: 119,
+          name: 'Galih Prakoso',
+          nisn: '0083910519',
+          email: 'galih.prakoso@siswa.sch.id',
+          classId: 2,
+          className: 'X IPA 2',
+          isActive: true,
+          updatedAt: '2026-08-02T09:00:00Z',
+          waliKelasName: 'Drs. Hendra Kusuma',
+          academicYearLabel: '2026/2027 · Semester 1',
+          lastUpdatedDisplay: '2 Agustus 2026',
+          placementHistory: [
+            StudentPlacementHistory(
+              periodLabel: '2026/2027 · Sem 1',
+              className: 'X IPA 2',
+            ),
+          ],
+        ),
+        const StudentItem(
+          id: 20,
+          userId: 120,
+          name: 'Salsabila Khairunnisa',
+          nisn: '0078123920',
+          email: 'salsabila.k@siswa.sch.id',
+          classId: 3,
+          className: 'XI IPS 1',
+          isActive: true,
+          updatedAt: '2026-08-03T10:20:00Z',
+          waliKelasName: 'Rina Kartika, S.Pd',
+          academicYearLabel: '2026/2027 · Semester 1',
+          lastUpdatedDisplay: '3 Agustus 2026',
+          placementHistory: [
+            StudentPlacementHistory(
+              periodLabel: '2026/2027 · Sem 1',
+              className: 'XI IPS 1',
+            ),
+          ],
+        ),
+
+        // Halaman 2 (id 21..24) untuk pengujian pagination (20 per halaman)
+        const StudentItem(
+          id: 21,
+          userId: 121,
+          name: 'Yusuf Ramadhan',
+          nisn: '0077201221',
+          email: 'yusuf.ramadhan@siswa.sch.id',
+          classId: 5,
+          className: 'XI IPA 1',
+          isActive: true,
+          updatedAt: '2026-08-04T08:15:00Z',
+          waliKelasName: 'Dedi Setiawan, M.Pd',
+          academicYearLabel: '2026/2027 · Semester 1',
+          lastUpdatedDisplay: '4 Agustus 2026',
+          placementHistory: [
+            StudentPlacementHistory(
+              periodLabel: '2026/2027 · Sem 1',
+              className: 'XI IPA 1',
+            ),
+          ],
+        ),
+        const StudentItem(
+          id: 22,
+          userId: 122,
+          name: 'Citra Kirana Maharani',
+          nisn: '0069041222',
+          email: 'citra.kirana@siswa.sch.id',
+          classId: 4,
+          className: 'XII IPA 1',
+          isActive: true,
+          updatedAt: '2026-08-05T09:30:00Z',
+          waliKelasName: 'H. Agus Salim, M.Si',
+          academicYearLabel: '2026/2027 · Semester 1',
+          lastUpdatedDisplay: '5 Agustus 2026',
+          placementHistory: [
+            StudentPlacementHistory(
+              periodLabel: '2026/2027 · Sem 1',
+              className: 'XII IPA 1',
+            ),
+          ],
+        ),
+        const StudentItem(
+          id: 23,
+          userId: 123,
+          name: 'Bima Sakti Nugraha',
+          nisn: '0084519223',
+          email: 'bima.sakti@siswa.sch.id',
+          classId: 1,
+          className: 'X IPA 1',
+          isActive: false,
+          updatedAt: '2026-08-06T11:00:00Z',
+          waliKelasName: 'Dra. Ratna Dewi, M.Pd',
+          academicYearLabel: '2026/2027 · Semester 1',
+          lastUpdatedDisplay: '6 Agustus 2026',
+          placementHistory: [
+            StudentPlacementHistory(
+              periodLabel: '2026/2027 · Sem 1',
+              className: 'X IPA 1',
+            ),
+          ],
+        ),
+        const StudentItem(
+          id: 24,
+          userId: 124,
+          name: 'Kayla Azzahra Putri',
+          nisn: '0085102924',
+          email: 'kayla.azzahra@siswa.sch.id',
+          classId: null,
+          className: null,
+          isActive: true,
+          updatedAt: '2026-08-07T07:50:00Z',
+          waliKelasName: null,
+          academicYearLabel: '2026/2027 · Semester 1',
+          lastUpdatedDisplay: '7 Agustus 2026',
+          placementHistory: [],
+        ),
       ];
 
   @override
   Future<({List<StudentItem> items, int total, int totalPages})> getStudents({
     int page = 1,
-    int limit = 8,
+    int limit = 20,
     String search = '',
     int? classId,
     bool? isActive,
@@ -454,7 +625,7 @@ class DummyStudentApiService implements StudentApiService {
       throw const StudentApiException(
         statusCode: 500,
         code: 'INTERNAL_ERROR',
-        message: 'Gagal memuat data siswa. Silakan coba lagi.',
+        message: 'Gagal memuat data siswa. Coba lagi.',
       );
     }
 
@@ -477,7 +648,7 @@ class DummyStudentApiService implements StudentApiService {
     }).toList();
 
     final total = filtered.length;
-    final safeLimit = limit <= 0 ? 6 : limit;
+    final safeLimit = limit <= 0 ? 20 : limit;
     final totalPages = total == 0 ? 1 : (total / safeLimit).ceil();
     final safePage = page.clamp(1, totalPages);
     final start = (safePage - 1) * safeLimit;
@@ -605,10 +776,11 @@ class DummyStudentApiService implements StudentApiService {
       );
     }
 
+    final currentClasses = _currentClasses();
     ClassOptionItem? targetClass;
     if (!unassignClass && classId != null) {
-      final clsIdx = _classes.indexWhere((c) => c.id == classId);
-      if (clsIdx == -1 || !_classes[clsIdx].isActive) {
+      final clsIdx = currentClasses.indexWhere((c) => c.id == classId);
+      if (clsIdx == -1 || !currentClasses[clsIdx].isActive) {
         throw const StudentApiException(
           statusCode: 422,
           code: 'CLASS_NOT_ACTIVE',
@@ -616,7 +788,7 @@ class DummyStudentApiService implements StudentApiService {
           message: 'Kelas tidak aktif, tidak dapat dipilih',
         );
       }
-      targetClass = _classes[clsIdx];
+      targetClass = currentClasses[clsIdx];
     }
 
     final now = DateTime.now().toUtc();
@@ -649,6 +821,17 @@ class DummyStudentApiService implements StudentApiService {
 
     _students[index] = updated;
 
+    // Sinkronisasi ke users.name (sesuai Flow Koreksi Data Siswa Epic 3 F3.1).
+    _syncedUserNamesById[updated.userId] = updated.name;
+    _syncedUserNamesByEmail[updated.email.trim().toLowerCase()] = updated.name;
+    final activeSessionUser = Session.currentUser;
+    if (activeSessionUser != null &&
+        (activeSessionUser['id'] == updated.userId ||
+            activeSessionUser['email']?.toString().toLowerCase() ==
+                updated.email.trim().toLowerCase())) {
+      activeSessionUser['name'] = updated.name;
+    }
+
     // PRD F3.1: Catat event STUDENT_UPDATED beserta nilai lama dan baru.
     _activityLogs.insert(
       0,
@@ -664,6 +847,7 @@ class DummyStudentApiService implements StudentApiService {
         },
         newValues: {
           'name': updated.name,
+          'synced_user_name': updated.name,
           'nisn': updated.nisn,
           'class_id': updated.classId,
           'class_name': updated.className ?? 'Tanpa Kelas',
@@ -677,7 +861,7 @@ class DummyStudentApiService implements StudentApiService {
 
   @override
   Future<List<ClassOptionItem>> getClassOptions() async {
-    return List<ClassOptionItem>.unmodifiable(_classes);
+    return List<ClassOptionItem>.unmodifiable(_currentClasses());
   }
 
   /// Helper pengujian untuk menyimulasikan perubahan oleh Admin lain (Edge Case E2).

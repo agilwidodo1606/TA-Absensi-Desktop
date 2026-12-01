@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../widgets/app_sidebar.dart';
+
 void main() {
   runApp(const _StandaloneManageRoleApp());
 }
@@ -312,16 +314,17 @@ class _ManageRolePageState extends State<ManageRolePage> {
 
   @override
   Widget build(BuildContext context) {
+    final hideSidebar = EmbeddedSidebarScope.isEmbedded(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 960;
         return Scaffold(
           backgroundColor: pageBg,
-          drawer: isWide ? null : _buildSidebarDrawer(context),
+          drawer: (isWide || hideSidebar) ? null : _buildSidebarDrawer(context),
           body: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (isWide)
+              if (isWide && !hideSidebar)
                 SizedBox(
                   width: 250,
                   child: _buildSidebarContent(context),
@@ -924,11 +927,11 @@ class _ManageRolePageState extends State<ManageRolePage> {
       padding: EdgeInsets.symmetric(horizontal: isWide ? 40 : 16),
       child: Row(
         children: [
-          if (!isWide)
+          if (EmbeddedSidebarScope.shouldShowMenuButton(context, isWide))
             Builder(
               builder: (ctx) => IconButton(
                 icon: const Icon(Icons.menu_rounded, color: textDark),
-                onPressed: () => Scaffold.of(ctx).openDrawer(),
+                onPressed: () => EmbeddedSidebarScope.openDrawer(ctx),
               ),
             ),
           Text(

@@ -310,13 +310,14 @@ class _AccountListPageState extends State<AccountListPage>
 
   @override
   Widget build(BuildContext context) {
+    final hideSidebar = EmbeddedSidebarScope.isEmbedded(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 960;
 
         return Scaffold(
           backgroundColor: pageBg,
-          drawer: isWide
+          drawer: (isWide || hideSidebar)
               ? null
               : AppSidebarDrawer(
                   selectedMenu: AppSidebar.menuManajemenAkun,
@@ -326,7 +327,7 @@ class _AccountListPageState extends State<AccountListPage>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Sidebar Navigation Kiri Reusable
-              if (isWide)
+              if (isWide && !hideSidebar)
                 SizedBox(
                   width: AppSidebar.sidebarWidth,
                   child: AppSidebar(

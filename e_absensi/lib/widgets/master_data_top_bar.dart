@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'app_sidebar.dart';
+
 /// Top bar reusable untuk modul Master Data E-Absensi (Data Guru, Kelas, Mapel, dll.)
 ///
 /// Mengikuti konsistensi header terbaru:
@@ -49,11 +51,11 @@ class MasterDataTopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (!isWide)
+          if (EmbeddedSidebarScope.shouldShowMenuButton(context, isWide))
             Builder(
               builder: (ctx) => IconButton(
                 icon: const Icon(Icons.menu_rounded, color: _textDark),
-                onPressed: () => Scaffold.of(ctx).openDrawer(),
+                onPressed: () => EmbeddedSidebarScope.openDrawer(ctx),
               ),
             ),
           Expanded(

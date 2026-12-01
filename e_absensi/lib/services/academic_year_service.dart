@@ -251,6 +251,7 @@ abstract class AcademicYearApiService {
   /// `DELETE /academic-years/{id}` — khusus Admin dan hanya jika belum ada data terkait.
   Future<void> deleteAcademicYear({
     required int id,
+    String? updatedAt,
     AcademicYearUserRole actorRole = AcademicYearUserRole.admin,
   });
 }
@@ -274,6 +275,7 @@ class DummyAcademicYearApiService implements AcademicYearApiService {
   int _nextId = 100;
   bool simulateNextFetchError = false;
 
+  List<AcademicYearItem> get allAcademicYearsSnapshot => List.unmodifiable(_items);
   List<AcademicYearActivityLog> get activityLogs =>
       List.unmodifiable(_activityLogs);
 
@@ -582,6 +584,7 @@ class DummyAcademicYearApiService implements AcademicYearApiService {
   @override
   Future<void> deleteAcademicYear({
     required int id,
+    String? updatedAt,
     AcademicYearUserRole actorRole = AcademicYearUserRole.admin,
   }) async {
     if (simulatedDelay > Duration.zero) {
@@ -600,6 +603,13 @@ class DummyAcademicYearApiService implements AcademicYearApiService {
     }
 
     final target = _items[idx];
+    if (updatedAt != null && target.updatedAt != updatedAt) {
+      throw const AcademicYearApiException(
+        statusCode: 409,
+        code: 'STALE_DATA',
+        message: 'Data ini sudah berubah, muat ulang halaman',
+      );
+    }
     if (target.hasRelatedData) {
       throw const AcademicYearApiException(
         statusCode: 409,
@@ -627,5 +637,11 @@ class DummyAcademicYearApiService implements AcademicYearApiService {
     _items[idx] = _items[idx].copyWith(
       updatedAt: DateTime.now().toUtc().toIso8601String(),
     );
+  }
+
+  void markInUseForTesting(int academicYearId) {
+    final idx = _items.indexWhere((e) => e.id == academicYearId);
+    if (idx == -1) return;
+    _items[idx] = _items[idx].copyWith(hasRelatedData: true);
   }
 }

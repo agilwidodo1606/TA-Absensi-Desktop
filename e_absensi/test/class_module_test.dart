@@ -3,6 +3,7 @@ import 'package:e_absensi/pages/class_data_page.dart';
 import 'package:e_absensi/pages/class_detail_page.dart';
 import 'package:e_absensi/pages/class_form_page.dart';
 import 'package:e_absensi/pages/class_module_main.dart';
+import 'package:e_absensi/pages/student_detail_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -164,6 +165,7 @@ void main() {
 
       expect(find.text('X IPA 1'), findsOneWidget);
       expect(find.text('X RPL 2'), findsOneWidget);
+      expect(find.text('Belum ditentukan'), findsOneWidget);
       expect(find.text('Tambah Kelas'), findsOneWidget);
       // Hapus hanya tampil untuk kelas kosong (X RPL 2)
       expect(find.text('Hapus'), findsOneWidget);
@@ -180,28 +182,41 @@ void main() {
       await tester.pumpWidget(StandaloneClassModuleApp(service: service));
       await tester.pumpAndSettle();
 
-      // 1. Buka Detail X IPA 1 -> cek kartu Wali Kelas lock + "Diatur di Manajemen Wali Kelas"
+      // 1. Buka Detail X IPA 1 -> cek Informasi Kelas, Wali Kelas lock, Anggota Kelas & navigasi ke Detail Siswa
       await tester.tap(find.text('X IPA 1'));
       await tester.pumpAndSettle();
       expect(find.byType(ClassDetailPage), findsOneWidget);
+      expect(find.text('Daftar Kelas'), findsOneWidget);
+      expect(find.text('Informasi Kelas'), findsOneWidget);
+      expect(find.text('Wali Kelas'), findsOneWidget);
       expect(find.text('Diatur di Manajemen Wali Kelas'), findsOneWidget);
+      expect(find.text('Anggota Kelas (32 siswa)'), findsOneWidget);
       expect(find.text('Ahmad Fauzan Ramadhan'), findsOneWidget);
       // Kelas berisi siswa tidak punya tombol Hapus
       expect(find.text('Hapus'), findsNothing);
 
-      // 2. Edit Kelas -> cek Toggle Status Aktif & kartu kanan Anggota Siswa
-      await tester.tap(find.text('Edit Kelas'));
+      // Klik siswa pada Anggota Kelas -> masuk Detail Siswa, lalu kembali ke Detail Kelas
+      await tester.tap(find.text('Ahmad Fauzan Ramadhan'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StudentDetailPage), findsOneWidget);
+      await tester.tap(find.text('Daftar Siswa'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ClassDetailPage), findsOneWidget);
+
+      // 2. Ubah Kelas -> cek judul Ubah Kelas, Toggle Status Aktif & kartu kanan Anggota Siswa
+      await tester.tap(find.text('Ubah'));
       await tester.pumpAndSettle();
       expect(find.byType(ClassFormPage), findsOneWidget);
-      expect(find.text('Status Aktif Kelas'), findsOneWidget);
+      expect(find.text('Ubah Kelas — X IPA 1'), findsOneWidget);
+      expect(find.text('Status Aktif'), findsOneWidget);
       expect(find.text('Anggota Siswa (Read-Only)'), findsOneWidget);
 
       await tester.tap(find.text('Kembali ke Daftar Kelas'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Kembali ke Daftar Kelas'));
+      await tester.tap(find.text('Daftar Kelas'));
       await tester.pumpAndSettle();
 
-      // 3. Switch ke Siswa X IPA 1 -> tombol Tambah/Edit/Nonaktifkan hilang, buka X IPA 2 -> anggota disembunyikan
+      // 3. Switch ke Siswa X IPA 1 -> tombol Tambah/Ubah/Nonaktifkan hilang, buka X IPA 2 -> anggota disembunyikan
       await tester.tap(find.text('Siswa X IPA 1 (Read-Only)'));
       await tester.pumpAndSettle();
       expect(find.text('Tambah Kelas'), findsNothing);
@@ -211,13 +226,16 @@ void main() {
       await tester.tap(find.text('X IPA 2'));
       await tester.pumpAndSettle();
       expect(find.byType(ClassDetailPage), findsOneWidget);
+      expect(find.text('Ubah'), findsNothing);
+      expect(find.text('Nonaktifkan'), findsNothing);
+      expect(find.text('Hapus'), findsNothing);
       expect(
         find.text(
           'Daftar anggota siswa hanya terbuka untuk kelas tempat Anda terdaftar.',
         ),
         findsOneWidget,
       );
-      await tester.tap(find.text('Kembali ke Daftar Kelas'));
+      await tester.tap(find.text('Daftar Kelas'));
       await tester.pumpAndSettle();
 
       // 4. Switch ke Tanpa Akses (403) -> AccessDeniedPage
@@ -258,6 +276,83 @@ void main() {
       expect(find.text('Tambah Kelas'), findsNothing);
       expect(find.text('X IPA 1'), findsOneWidget);
       expect(find.text('Wali Kelas: Dra. Ratna Dewi, M.Pd'), findsOneWidget);
+    });
+
+    testWidgets(
+        'Confirmation modal for Kelas renders summary, warning box, in-use shortcut and stale banner',
+        (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final service = DummyClassApiService(simulatedDelay: Duration.zero);
+      final targetClass = await service.createClass(
+        name: 'X TEST BARU',
+        gradeLevel: 10,
+        academicYearId: 1,
+        isActive: true,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ClassDetailPage(
+            classItem: targetClass,
+            apiService: service,
+            academicYearOptions: service.allAcademicYears,
+            currentRole: ClassUserRole.admin,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Uji Modal Hapus Kelas -> judul, badge, kotak merah, dan race condition CLASS_IN_USE
+      await tester.tap(find.text('Hapus'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hapus Kelas?'), findsOneWidget);
+      expect(
+        find.text('Penghapusan ini permanen dan tidak bisa dibatalkan.'),
+        findsOneWidget,
+      );
+      expect(find.text('Hapus Permanen'), findsOneWidget);
+
+      // Simulasikan kelas mendadak punya siswa saat modal terbuka -> klik Hapus Permanen
+      service.markInUseForTesting(targetClass.id, studentCount: 3);
+      await tester.tap(find.text('Hapus Permanen'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'Kelas memiliki siswa dan tidak dapat dihapus. Nonaktifkan kelas ini.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Nonaktifkan Kelas Ini'), findsOneWidget);
+
+      // Klik pintasan Nonaktifkan Kelas Ini -> sukses menonaktifkan dan menutup modal
+      await tester.tap(find.text('Nonaktifkan Kelas Ini'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hapus Kelas?'), findsNothing);
+      expect(find.text('Aktifkan'), findsOneWidget);
+
+      // 2. Uji Modal Aktifkan Kelas -> STALE_DATA saat data berubah pihak lain
+      await tester.tap(find.text('Aktifkan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Aktifkan Kelas?'), findsOneWidget);
+
+      service.bumpUpdatedAtForTesting(targetClass.id);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Aktifkan'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Data ini sudah berubah, muat ulang halaman'),
+        findsOneWidget,
+      );
+      expect(find.text('Muat Ulang'), findsOneWidget);
+
+      await tester.tap(find.text('Muat Ulang'));
+      await tester.pumpAndSettle();
+      expect(find.text('Aktifkan Kelas?'), findsNothing);
     });
   });
 }

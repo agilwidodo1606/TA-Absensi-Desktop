@@ -101,6 +101,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
   }
 
   void _onSearchChanged(String _) {
+    setState(() {});
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 250), () {
       if (mounted) {
@@ -194,7 +195,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
       _shimmerController.stop();
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Gagal memuat data guru. Silakan coba lagi.';
+        _errorMessage = 'Gagal memuat data guru. Coba lagi.';
       });
     }
   }
@@ -207,15 +208,25 @@ class _TeacherDataPageState extends State<TeacherDataPage>
     _fetchTeachers(targetPage: 1);
   }
 
+  Future<List<SubjectOptionItem>> _resolveLatestSubjects() async {
+    try {
+      final latest = await widget.apiService.getSubjectOptions();
+      if (latest.isNotEmpty) return latest;
+    } catch (_) {}
+    return widget.subjectOptions;
+  }
+
   Future<void> _openCreateTeacher() async {
     if (!_isAuthorized) return;
+    final latestSubjects = await _resolveLatestSubjects();
+    if (!mounted) return;
 
     final created = await Navigator.push<TeacherItem>(
       context,
       MaterialPageRoute(
         builder: (_) => TeacherFormPage(
           apiService: widget.apiService,
-          subjectOptions: widget.subjectOptions,
+          subjectOptions: latestSubjects,
           currentRole: _activeRole,
           currentUserName: widget.currentUserName,
           onSidebarNavigate: _handleSidebarMenu,
@@ -243,6 +254,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
         teacher.id,
         actorRole: _activeRole,
       );
+      final latestSubjects = await _resolveLatestSubjects();
       if (!mounted) return;
 
       final updated = await Navigator.push<TeacherItem>(
@@ -250,7 +262,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
         MaterialPageRoute(
           builder: (_) => TeacherDetailPage(
             teacher: verified,
-            subjectOptions: widget.subjectOptions,
+            subjectOptions: latestSubjects,
             apiService: widget.apiService,
             currentRole: _activeRole,
             currentUserName: widget.currentUserName,
@@ -291,6 +303,8 @@ class _TeacherDataPageState extends State<TeacherDataPage>
 
   Future<void> _openEditTeacher(TeacherItem teacher) async {
     if (!_isAuthorized) return;
+    final latestSubjects = await _resolveLatestSubjects();
+    if (!mounted) return;
 
     final updated = await Navigator.push<TeacherItem>(
       context,
@@ -298,7 +312,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
         builder: (_) => TeacherFormPage(
           teacher: teacher,
           apiService: widget.apiService,
-          subjectOptions: widget.subjectOptions,
+          subjectOptions: latestSubjects,
           currentRole: _activeRole,
           currentUserName: widget.currentUserName,
           onSidebarNavigate: _handleSidebarMenu,
@@ -338,6 +352,21 @@ class _TeacherDataPageState extends State<TeacherDataPage>
 
   @override
   Widget build(BuildContext context) {
+    // Redirect penuh ke Halaman "Tidak Punya Akses" bila role tanpa kewenangan membuka halaman ini
+    if (!_isAuthorized) {
+      return AccessDeniedPage(
+        customMessage:
+            'Role "${_activeRole.badgeLabel}" tidak memiliki izin untuk mengakses halaman Daftar Data Guru (403 Forbidden).',
+        onBackToDashboard: () {
+          if (Navigator.canPop(context)) {
+            Navigator.of(context).pop();
+          } else {
+            Navigator.pushReplacementNamed(context, '/beranda');
+          }
+        },
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 960;
@@ -418,7 +447,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Daftar Guru',
+          'Daftar Data Guru',
           style: GoogleFonts.poppins(
             fontSize: 24,
             fontWeight: FontWeight.w700,
@@ -628,7 +657,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
         decoration: InputDecoration(
           isCollapsed: true,
           contentPadding: const EdgeInsets.only(right: 12),
-          hintText: 'Cari nama guru atau NIP...',
+          hintText: 'Cari nama atau NIP...',
           hintStyle: GoogleFonts.poppins(fontSize: 12.5, color: _textSubtle),
           prefixIcon: const Icon(
             Icons.search_rounded,
@@ -776,7 +805,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
           Expanded(
             flex: 3,
             child: Text(
-              'Nama Guru (Akun)',
+              'Nama',
               style: GoogleFonts.poppins(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
@@ -868,15 +897,17 @@ class _TeacherDataPageState extends State<TeacherDataPage>
                     ),
                   ),
 
-                  // NIP (Wajib per PRD v1.1)
+                  // NIP (atau "—" bila kosong)
                   Expanded(
                     flex: 3,
                     child: Text(
-                      item.nip,
+                      item.nip.trim().isEmpty ? '—' : item.nip,
                       style: GoogleFonts.poppins(
                         fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: _textDark,
+                        fontWeight: item.nip.trim().isEmpty
+                            ? FontWeight.w400
+                            : FontWeight.w500,
+                        color: item.nip.trim().isEmpty ? _textSubtle : _textDark,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -1057,7 +1088,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
             ),
             const SizedBox(height: 14),
             Text(
-              'Data guru tidak ditemukan',
+              'Guru tidak ditemukan',
               style: GoogleFonts.poppins(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w700,
@@ -1066,7 +1097,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
             ),
             const SizedBox(height: 6),
             Text(
-              'Coba ubah kata kunci pencarian atau filter mata pelajaran.',
+              'Coba ubah kata kunci atau filter',
               style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
               textAlign: TextAlign.center,
             ),
@@ -1116,7 +1147,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
             ),
             const SizedBox(height: 14),
             Text(
-              _errorMessage ?? 'Gagal memuat data guru.',
+              _errorMessage ?? 'Gagal memuat data guru. Coba lagi.',
               style: GoogleFonts.poppins(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,

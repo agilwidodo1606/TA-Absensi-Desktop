@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/class_service.dart';
 import '../widgets/app_sidebar.dart';
 import '../widgets/master_data_top_bar.dart';
+import 'access_denied_page.dart';
 
 /// Halaman Tambah & Edit Kelas (Epic 3 - F3.3) -> POST /classes & PATCH /classes/{id}
 ///
@@ -306,10 +307,27 @@ class _ClassFormPageState extends State<ClassFormPage> {
 
   @override
   Widget build(BuildContext context) {
-    final pageTitle = _isEditMode ? 'Edit Kelas' : 'Tambah Kelas';
+    if (!widget.currentRole.canManageClass) {
+      return AccessDeniedPage(
+        customMessage:
+            'Role "${widget.currentRole.badgeLabel}" tidak memiliki izin untuk mengelola form Data Kelas (403 Forbidden).',
+        onBackToDashboard: () {
+          if (Navigator.canPop(context)) {
+            Navigator.of(context).pop();
+          } else {
+            Navigator.pushReplacementNamed(context, '/beranda');
+          }
+        },
+      );
+    }
+
+    final pageTitle = _isEditMode
+        ? 'Ubah Kelas — ${_currentClass!.name}'
+        : 'Tambah Kelas';
+    final breadcrumbTitle = _isEditMode ? 'Ubah Kelas' : 'Tambah Kelas';
     final pageSubtitle = _isEditMode
-        ? 'Nama kelas harus unik dalam satu tahun ajaran. Wali kelas dan daftar anggota siswa ditampilkan secara read-only.'
-        : 'Tambahkan rombongan belajar baru untuk tahun ajaran aktif. Nama kelas harus unik dalam satu tahun ajaran.';
+        ? 'Perbarui data rombongan belajar. Wali kelas dan daftar anggota siswa ditampilkan secara read-only.'
+        : 'Tambahkan rombongan belajar baru untuk tahun ajaran aktif.';
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -339,7 +357,7 @@ class _ClassFormPageState extends State<ClassFormPage> {
                   children: [
                     MasterDataTopBar(
                       isWide: isWide,
-                      breadcrumbs: ['Master Data', 'Data Kelas', pageTitle],
+                      breadcrumbs: ['Master Data', 'Data Kelas', breadcrumbTitle],
                       clickableBreadcrumbs: {'Data Kelas': _handleCancel},
                       roleBadgeLabel: widget.currentRole.badgeLabel,
                       userName: widget.currentUserName,
@@ -449,13 +467,9 @@ class _ClassFormPageState extends State<ClassFormPage> {
   }
 
   Widget _buildFormCard(bool isWide) {
-    // PRD F3.3: Dropdown Tahun Ajaran pada form Tambah hanya menampilkan tahun ajaran aktif;
-    // pada Edit sertakan tahun ajaran milik kelas agar value valid.
-    final availableYears = _isEditMode
-        ? widget.academicYearOptions
-            .where((y) => y.isActive || y.id == _selectedAcademicYearId)
-            .toList()
-        : widget.academicYearOptions.where((y) => y.isActive).toList();
+    // Dropdown Tahun Ajaran hanya menampilkan tahun ajaran aktif
+    final availableYears =
+        widget.academicYearOptions.where((y) => y.isActive).toList();
 
     final gradeDropdown = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -490,9 +504,9 @@ class _ClassFormPageState extends State<ClassFormPage> {
               ),
               style: GoogleFonts.poppins(fontSize: 13, color: _textDark),
               items: const [
-                DropdownMenuItem(value: 10, child: Text('Kelas X')),
-                DropdownMenuItem(value: 11, child: Text('Kelas XI')),
-                DropdownMenuItem(value: 12, child: Text('Kelas XII')),
+                DropdownMenuItem(value: 10, child: Text('10')),
+                DropdownMenuItem(value: 11, child: Text('11')),
+                DropdownMenuItem(value: 12, child: Text('12')),
               ],
               onChanged: _isSaving
                   ? null
@@ -656,7 +670,7 @@ class _ClassFormPageState extends State<ClassFormPage> {
               decoration: InputDecoration(
                 filled: true,
                 fillColor: Colors.white,
-                hintText: 'Contoh: X IPA 1 atau X RPL 2',
+                hintText: 'Contoh: X RPL 1',
                 hintStyle: GoogleFonts.poppins(
                   fontSize: 12.5,
                   color: const Color(0xFF9CA3AF),
@@ -680,11 +694,6 @@ class _ClassFormPageState extends State<ClassFormPage> {
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Harus unik dalam satu tahun ajaran.',
-            style: GoogleFonts.poppins(fontSize: 11.5, color: _textMuted),
           ),
           if (_nameError != null) _buildErrorText(_nameError!),
           const SizedBox(height: 20),
@@ -725,7 +734,7 @@ class _ClassFormPageState extends State<ClassFormPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Status Aktif Kelas',
+                        'Status Aktif',
                         style: GoogleFonts.poppins(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -794,7 +803,7 @@ class _ClassFormPageState extends State<ClassFormPage> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          _currentClass!.waliKelasName ?? 'Belum Ditentukan',
+                          _currentClass!.waliKelasName ?? 'Belum ditentukan',
                           style: GoogleFonts.poppins(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,

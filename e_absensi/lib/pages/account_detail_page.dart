@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../widgets/app_sidebar.dart';
 import 'access_denied_page.dart';
 import 'edit_account_page.dart';
 import 'manage_role_page.dart';
@@ -222,6 +223,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    final hideSidebar = EmbeddedSidebarScope.isEmbedded(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 960;
@@ -234,12 +236,12 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
           },
           child: Scaffold(
           backgroundColor: pageBg,
-          drawer: isWide ? null : _buildSidebarDrawer(context),
+          drawer: (isWide || hideSidebar) ? null : _buildSidebarDrawer(context),
           body: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Sidebar Navigasi Kiri (Tampil di Desktop / Layar Lebar)
-              if (isWide)
+              if (isWide && !hideSidebar)
                 SizedBox(
                   width: 250,
                   child: _buildSidebarContent(context),
@@ -594,11 +596,11 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
       ),
       child: Row(
         children: [
-          if (!isWide)
+          if (EmbeddedSidebarScope.shouldShowMenuButton(context, isWide))
             Builder(
               builder: (context) => IconButton(
                 icon: const Icon(Icons.menu_rounded, color: textDark),
-                onPressed: () => Scaffold.of(context).openDrawer(),
+                onPressed: () => EmbeddedSidebarScope.openDrawer(context),
               ),
             ),
           Text(

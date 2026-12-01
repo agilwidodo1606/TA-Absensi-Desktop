@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/subject_service.dart';
 import '../widgets/app_sidebar.dart';
 import '../widgets/master_data_top_bar.dart';
+import 'access_denied_page.dart';
 
 /// Halaman Tambah & Edit Mata Pelajaran (Epic 3 - F3.4)
 /// -> `POST /subjects` & `PATCH /subjects/{id}`
@@ -313,8 +314,24 @@ class _SubjectFormPageState extends State<SubjectFormPage> {
 
   @override
   Widget build(BuildContext context) {
-    final pageTitle =
-        _isEditMode ? 'Edit Mata Pelajaran' : 'Tambah Mata Pelajaran';
+    if (!widget.currentRole.canManageSubject) {
+      return AccessDeniedPage(
+        customMessage:
+            'Role "${widget.currentRole.badgeLabel}" tidak memiliki izin untuk mengelola form Data Mata Pelajaran (403 Forbidden).',
+        onBackToDashboard: () {
+          if (Navigator.canPop(context)) {
+            Navigator.of(context).pop();
+          }
+        },
+      );
+    }
+
+    final editName = _currentSubject?.name.trim() ?? '';
+    final pageTitle = _isEditMode
+        ? (editName.isEmpty
+              ? 'Ubah Mata Pelajaran'
+              : 'Ubah Mata Pelajaran — $editName')
+        : 'Tambah Mata Pelajaran';
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -510,14 +527,14 @@ class _SubjectFormPageState extends State<SubjectFormPage> {
         const SizedBox(height: 8),
         _buildInputField(
           controller: _codeController,
-          hintText: 'Contoh: MTK-107',
+          hintText: 'Contoh: MTK-10',
           hasError: _codeError != null,
           tabularNumbers: true,
           onChanged: _onCodeChanged,
         ),
         const SizedBox(height: 6),
         Text(
-          'Format pendek bebas, wajib unik (contoh: MTK-107, FIS-102).',
+          'Format pendek bebas, wajib unik (contoh: MTK-10, FIS-102).',
           style: GoogleFonts.poppins(fontSize: 11.5, color: _textMuted),
         ),
         if (_codeError != null) _buildErrorText(_codeError!),
@@ -528,18 +545,18 @@ class _SubjectFormPageState extends State<SubjectFormPage> {
         const SizedBox(height: 8),
         _buildInputField(
           controller: _nameController,
-          hintText: 'Contoh: Matematika Peminatan',
+          hintText: 'Contoh: Matematika',
           hasError: _nameError != null,
           onChanged: (val) {
-            if (_nameError != null && val.trim().isNotEmpty) {
-              setState(() => _nameError = null);
-            }
+            setState(() {
+              _nameError = val.trim().isEmpty ? 'Nama wajib diisi' : null;
+            });
           },
         ),
         if (_nameError != null) _buildErrorText(_nameError!),
         const SizedBox(height: 20),
 
-        // 3. Kotak Status Aktif (Checkbox sesuai Figma)
+        // 3. Toggle Status Aktif (default ON saat Tambah)
         InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: _isSaving ? null : () => setState(() => _isActive = !_isActive),
@@ -577,19 +594,13 @@ class _SubjectFormPageState extends State<SubjectFormPage> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: Checkbox(
-                    value: _isActive,
-                    activeColor: _primaryBlueBtn,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    onChanged: _isSaving
-                        ? null
-                        : (val) => setState(() => _isActive = val ?? true),
-                  ),
+                Switch.adaptive(
+                  value: _isActive,
+                  activeTrackColor: _primaryBlueBtn,
+                  activeThumbColor: Colors.white,
+                  onChanged: _isSaving
+                      ? null
+                      : (val) => setState(() => _isActive = val),
                 ),
               ],
             ),

@@ -305,5 +305,168 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AccessDeniedPage), findsOneWidget);
     });
+
+    testWidgets(
+        'Subject confirmation modal renders warning box, SUBJECT_IN_USE shortcut and stale banner',
+        (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final service = DummySubjectApiService(simulatedDelay: Duration.zero);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubjectDataPage(
+            apiService: service,
+            currentRole: SubjectUserRole.admin,
+            enableRoleSwitcher: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Uji modal Nonaktifkan pada mapel pertama (MTK-107, aktif)
+      await tester.tap(find.text('Nonaktifkan').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Nonaktifkan Mata Pelajaran?'), findsOneWidget);
+      expect(
+        find.text(
+          'Data ini akan disembunyikan dari pilihan di fitur lain (Jadwal, Data Siswa), tapi riwayat tetap tersimpan.',
+        ),
+        findsOneWidget,
+      );
+
+      // Simulasikan stale data saat modal Nonaktifkan terbuka
+      final firstSubject = (await service.getSubjects()).items.first;
+      service.bumpUpdatedAtForTesting(firstSubject.id);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Nonaktifkan'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Data ini sudah berubah, muat ulang halaman'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Muat Ulang'));
+      await tester.pumpAndSettle();
+
+      // Buat mapel baru yang awalnya bisa dihapus, lalu ubah jadi terpakai saat modal Hapus terbuka
+      final tempSubject = await service.createSubject(
+        code: 'TMP-999',
+        name: 'Mapel Sementara',
+      );
+      await tester.enterText(find.byType(TextField).first, 'TMP-999');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Hapus').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Hapus Mata Pelajaran?'), findsOneWidget);
+      expect(
+        find.text('Penghapusan ini permanen dan tidak bisa dibatalkan.'),
+        findsOneWidget,
+      );
+
+      service.markReferencedForTesting(tempSubject.id);
+      await tester.tap(find.text('Hapus Permanen'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'Mata pelajaran sedang dipakai dan tidak dapat dihapus. Nonaktifkan mata pelajaran ini.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Nonaktifkan Mata Pelajaran Ini'), findsOneWidget);
+
+      await tester.tap(find.text('Nonaktifkan Mata Pelajaran Ini'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hapus Mata Pelajaran?'), findsNothing);
+    });
+
+    testWidgets(
+        'Section 7: List headers/placeholders, Form titles/toggle/errors, and 403 guard for non-manager',
+        (tester) async {
+      await setDesktopSurface(tester);
+      final service = DummySubjectApiService(simulatedDelay: Duration.zero);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubjectDataPage(
+            apiService: service,
+            currentRole: SubjectUserRole.admin,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verifikasi placeholder pencarian & header tabel sederhana
+      expect(
+        find.text('Cari kode atau nama mata pelajaran...'),
+        findsOneWidget,
+      );
+      expect(find.text('Kode'), findsOneWidget);
+      expect(find.text('Nama'), findsOneWidget);
+      expect(find.text('Status'), findsOneWidget);
+      expect(find.text('Aksi'), findsOneWidget);
+
+      // Buka Form Tambah -> placeholder, Switch default ON, dan validasi kosong
+      await tester.tap(find.text('Tambah Mata Pelajaran'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Contoh: MTK-10'), findsOneWidget);
+      expect(find.text('Contoh: Matematika'), findsOneWidget);
+      final switchWidget = tester.widget<Switch>(find.byType(Switch));
+      expect(switchWidget.value, isTrue);
+
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kode wajib diisi'), findsOneWidget);
+      expect(find.text('Nama wajib diisi'), findsOneWidget);
+
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+
+      // Buka Form Ubah untuk item ke-4 (SEN-109 — Seni Budaya) -> cek judul Ubah & banner 404
+      final seni = (await service.getSubjects(search: 'SEN-109')).items.first;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubjectFormPage(
+            subject: seni,
+            apiService: service,
+            currentRole: SubjectUserRole.admin,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Ubah Mata Pelajaran — Seni Budaya'),
+        findsAtLeastNWidgets(1),
+      );
+
+      // Hapus di belakang layar agar muncul banner "Mata pelajaran tidak ditemukan"
+      await service.deleteSubject(id: seni.id);
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mata pelajaran tidak ditemukan'), findsOneWidget);
+
+      // Role tanpa kewenangan kelola (mis. Guru Mapel) membuka Form -> 403 AccessDeniedPage
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        if (details.exceptionAsString().contains('overflowed by')) return;
+        originalOnError?.call(details);
+      };
+      addTearDown(() => FlutterError.onError = originalOnError);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SubjectFormPage(
+            apiService: service,
+            currentRole: SubjectUserRole.guruMapel,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AccessDeniedPage), findsOneWidget);
+    });
   });
 }

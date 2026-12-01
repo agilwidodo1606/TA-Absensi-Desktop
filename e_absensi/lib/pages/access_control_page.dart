@@ -52,6 +52,7 @@ class AccessControlPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hideSidebar = EmbeddedSidebarScope.isEmbedded(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 960;
@@ -59,7 +60,7 @@ class AccessControlPage extends StatelessWidget {
 
         return Scaffold(
           backgroundColor: _pageBg,
-          drawer: isWide
+          drawer: (isWide || hideSidebar)
               ? null
               : AppSidebarDrawer(
                   selectedMenu: AppSidebar.menuHakAkses,
@@ -68,7 +69,7 @@ class AccessControlPage extends StatelessWidget {
           body: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (isWide)
+              if (isWide && !hideSidebar)
                 SizedBox(
                   width: AppSidebar.sidebarWidth,
                   child: AppSidebar(

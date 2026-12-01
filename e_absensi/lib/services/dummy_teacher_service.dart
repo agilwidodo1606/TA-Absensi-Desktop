@@ -1,3 +1,4 @@
+import 'subject_service.dart';
 import 'teacher_service.dart';
 
 /// Implementasi dummy backend-ready untuk modul Data Master Guru (Epic 3 - F3.2).
@@ -5,21 +6,25 @@ import 'teacher_service.dart';
 /// Memenuhi seluruh aturan PRD Epic 3 v1.1:
 /// - Hak akses ketat: hanya Admin & Waka Kurikulum (role lain termasuk Guru -> 403)
 /// - Relasi 1:1 akun ber-role `guru_mapel` (tolak akun non-guru & akun yg sudah punya profil)
-/// - NIP wajib diisi (PRD v1.1) dan tidak disyaratkan unik
-/// - Multi-select mata pelajaran aktif minimal 1 (tolak mapel nonaktif -> 422)
+/// - NIP opsional dan tidak disyaratkan unik
+/// - Multi-select mata pelajaran aktif minimal 1 (tolak mapel nonaktif -> 422), tersinkron ke Mata Pelajaran (F3.4)
 /// - Tidak ada penghapusan profil guru terpisah; akun nonaktif tetap tampil di daftar
 /// - Optimistic locking via `updatedAt` (409 STALE_DATA)
 /// - Mencatat event `TEACHER_CREATED` dan `TEACHER_UPDATED`
 class DummyTeacherApiService implements TeacherApiService {
   DummyTeacherApiService({
     this.simulatedDelay = const Duration(milliseconds: 200),
+    this.subjectService,
   })  : _subjects = _buildInitialSubjects(),
         _allAccounts = _buildInitialAccounts(),
         _teachers = _buildInitialTeachers();
 
-  static final DummyTeacherApiService shared = DummyTeacherApiService();
+  static final DummyTeacherApiService shared = DummyTeacherApiService(
+    subjectService: DummySubjectApiService.shared,
+  );
 
   final Duration simulatedDelay;
+  final SubjectApiService? subjectService;
   final List<SubjectOptionItem> _subjects;
   final List<TeacherAccountOption> _allAccounts;
   final List<TeacherItem> _teachers;
@@ -30,9 +35,41 @@ class DummyTeacherApiService implements TeacherApiService {
   /// Dapat diaktifkan untuk menyimulasikan Error State pada tabel daftar guru.
   bool simulateNextFetchError = false;
 
-  List<SubjectOptionItem> get allSubjects => List.unmodifiable(_subjects);
+  List<SubjectOptionItem> _currentSubjects() {
+    if (subjectService is! DummySubjectApiService) {
+      return _subjects;
+    }
+    final live = (subjectService as DummySubjectApiService).allSubjectsSnapshot;
+    final merged = List<SubjectOptionItem>.from(_subjects);
+    for (final s in live) {
+      final codeNorm = s.code.trim().toUpperCase();
+      final matchIdx = merged.indexWhere(
+        (m) => m.code.trim().toUpperCase() == codeNorm,
+      );
+      if (matchIdx != -1) {
+        merged[matchIdx] = SubjectOptionItem(
+          id: merged[matchIdx].id,
+          code: s.code,
+          name: s.name,
+          isActive: s.isActive,
+        );
+      } else {
+        merged.add(
+          SubjectOptionItem(
+            id: s.id >= 100 ? s.id : 1000 + s.id,
+            code: s.code,
+            name: s.name,
+            isActive: s.isActive,
+          ),
+        );
+      }
+    }
+    return merged;
+  }
+
+  List<SubjectOptionItem> get allSubjects => List.unmodifiable(_currentSubjects());
   List<SubjectOptionItem> get activeSubjects =>
-      List.unmodifiable(_subjects.where((s) => s.isActive));
+      List.unmodifiable(_currentSubjects().where((s) => s.isActive));
   List<TeacherActivityLog> get activityLogs => List.unmodifiable(_activityLogs);
 
   static List<SubjectOptionItem> _buildInitialSubjects() => const [
@@ -212,7 +249,7 @@ class DummyTeacherApiService implements TeacherApiService {
         name: 'Hendra Wijaya, S.Pd',
         email: 'hendra.wijaya@sman1nusantara.sch.id',
         roleDisplay: 'Guru Mata Pelajaran',
-        nip: '198509202010011014',
+        nip: '',
         subjects: [sub(3)],
         isActive: true,
         updatedAt: '2026-07-15T08:30:00Z',
@@ -318,7 +355,7 @@ class DummyTeacherApiService implements TeacherApiService {
       throw const TeacherApiException(
         statusCode: 500,
         code: 'INTERNAL_ERROR',
-        message: 'Gagal memuat data guru. Silakan coba lagi.',
+        message: 'Gagal memuat data guru. Coba lagi.',
       );
     }
 
@@ -387,10 +424,11 @@ class DummyTeacherApiService implements TeacherApiService {
 
   @override
   Future<List<SubjectOptionItem>> getSubjectOptions() async {
-    return List<SubjectOptionItem>.unmodifiable(_subjects);
+    return List<SubjectOptionItem>.unmodifiable(_currentSubjects());
   }
 
   List<SubjectOptionItem> _validateAndResolveSubjects(List<int> subjectIds) {
+    final currentSubjects = _currentSubjects();
     final uniqueIds = subjectIds.toSet().toList();
     if (uniqueIds.isEmpty) {
       throw const TeacherApiException(
@@ -403,8 +441,8 @@ class DummyTeacherApiService implements TeacherApiService {
 
     final resolved = <SubjectOptionItem>[];
     for (final sid in uniqueIds) {
-      final idx = _subjects.indexWhere((s) => s.id == sid);
-      if (idx == -1 || !_subjects[idx].isActive) {
+      final idx = currentSubjects.indexWhere((s) => s.id == sid);
+      if (idx == -1 || !currentSubjects[idx].isActive) {
         throw const TeacherApiException(
           statusCode: 422,
           code: 'VALIDATION_ERROR',
@@ -412,9 +450,17 @@ class DummyTeacherApiService implements TeacherApiService {
           message: 'Mata pelajaran tidak aktif, tidak dapat dipilih',
         );
       }
-      resolved.add(_subjects[idx]);
+      resolved.add(currentSubjects[idx]);
     }
     return resolved;
+  }
+
+  void _markSubjectsReferenced(List<SubjectOptionItem> resolved) {
+    if (subjectService is! DummySubjectApiService) return;
+    final dummySubject = subjectService as DummySubjectApiService;
+    for (final sub in resolved) {
+      dummySubject.markReferencedByCode(sub.code);
+    }
   }
 
   @override
@@ -440,14 +486,6 @@ class DummyTeacherApiService implements TeacherApiService {
     }
 
     final trimmedNip = nip.trim();
-    if (trimmedNip.isEmpty) {
-      throw const TeacherApiException(
-        statusCode: 422,
-        code: 'VALIDATION_ERROR',
-        field: 'nip',
-        message: 'NIP wajib diisi',
-      );
-    }
 
     final accIndex = _allAccounts.indexWhere((a) => a.userId == userId);
     if (accIndex == -1 || !_allAccounts[accIndex].hasGuruMapelRole) {
@@ -486,6 +524,7 @@ class DummyTeacherApiService implements TeacherApiService {
     );
 
     _teachers.insert(0, created);
+    _markSubjectsReferenced(resolvedSubjects);
 
     _activityLogs.insert(
       0,
@@ -531,14 +570,6 @@ class DummyTeacherApiService implements TeacherApiService {
     }
 
     final trimmedNip = nip.trim();
-    if (trimmedNip.isEmpty) {
-      throw const TeacherApiException(
-        statusCode: 422,
-        code: 'VALIDATION_ERROR',
-        field: 'nip',
-        message: 'NIP wajib diisi',
-      );
-    }
 
     final existing = _teachers[index];
     if (updatedAt.isNotEmpty && existing.updatedAt != updatedAt) {
@@ -559,6 +590,7 @@ class DummyTeacherApiService implements TeacherApiService {
     );
 
     _teachers[index] = updated;
+    _markSubjectsReferenced(resolvedSubjects);
 
     _activityLogs.insert(
       0,

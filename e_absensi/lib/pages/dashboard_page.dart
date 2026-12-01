@@ -84,13 +84,14 @@ class _DashboardPageState extends State<DashboardPage> {
 
   @override
   Widget build(BuildContext context) {
+    final hideSidebar = EmbeddedSidebarScope.isEmbedded(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 960;
 
         return Scaffold(
           backgroundColor: _pageBg,
-          drawer: isWide
+          drawer: (isWide || hideSidebar)
               ? null
               : AppSidebarDrawer(
                   selectedMenu: AppSidebar.menuBeranda,
@@ -99,7 +100,7 @@ class _DashboardPageState extends State<DashboardPage> {
           body: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (isWide)
+              if (isWide && !hideSidebar)
                 SizedBox(
                   width: AppSidebar.sidebarWidth,
                   child: AppSidebar(

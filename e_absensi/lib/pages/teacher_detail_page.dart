@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/teacher_service.dart';
 import '../widgets/app_sidebar.dart';
 import '../widgets/master_data_top_bar.dart';
+import 'access_denied_page.dart';
 import 'teacher_form_page.dart';
 
 /// Halaman Detail Guru (Epic 3 - F3.2) -> GET /teachers/{id}
@@ -104,6 +105,20 @@ class _TeacherDetailPageState extends State<TeacherDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.currentRole.canAccessTeacherModule) {
+      return AccessDeniedPage(
+        customMessage:
+            'Role "${widget.currentRole.badgeLabel}" tidak memiliki izin untuk mengakses Detail Data Guru (403 Forbidden).',
+        onBackToDashboard: () {
+          if (Navigator.canPop(context)) {
+            Navigator.of(context).pop();
+          } else {
+            Navigator.pushReplacementNamed(context, '/beranda');
+          }
+        },
+      );
+    }
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -377,8 +392,8 @@ class _TeacherDetailPageState extends State<TeacherDetailPage> {
             leftValue: _teacher.name,
             leftBold: true,
             rightLabel: 'NIP',
-            rightValue: _teacher.nip,
-            rightBold: true,
+            rightValue: _teacher.nip.trim().isEmpty ? '—' : _teacher.nip,
+            rightBold: _teacher.nip.trim().isNotEmpty,
             rightTabular: true,
           ),
           const SizedBox(height: 22),

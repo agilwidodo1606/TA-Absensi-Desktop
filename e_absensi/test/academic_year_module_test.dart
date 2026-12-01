@@ -182,13 +182,43 @@ void main() {
       expect(find.text('Mata Pelajaran'), findsOneWidget);
       expect(find.text('Tahun Ajaran'), findsAtLeastNWidgets(2));
 
-      // Operational Note Banner + tombol Setup Awal + Hapus kondisional (hanya 1 baris unreferenced)
-      expect(find.textContaining('Catatan Operasional:'), findsOneWidget);
-      expect(find.text('Tambah Tahun Ajaran (Setup Awal)'), findsOneWidget);
+      // Tabel kolom & tombol Setup Awal Admin + caption setup awal + Hapus kondisional
+      expect(find.text('Nama'), findsOneWidget);
+      expect(find.text('Semester Aktif'), findsOneWidget);
+      expect(find.text('Tanggal Mulai–Selesai'), findsOneWidget);
+      expect(find.text('Status'), findsOneWidget);
+      expect(find.text('Aksi'), findsOneWidget);
+      expect(find.text('Tambah Tahun Ajaran'), findsAtLeastNWidgets(1));
+      expect(
+        find.text('Gunakan hanya untuk setup awal sistem atau pemulihan data'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Pembuatan tahun ajaran baru dan kenaikan kelas dilakukan lewat tombol Next Semester/Naik Kelas',
+        ),
+        findsNothing,
+      );
       expect(find.text('2026/2027'), findsOneWidget);
       expect(find.text('2025/2026'), findsOneWidget);
       expect(find.text('2027/2028'), findsOneWidget);
       expect(find.text('Hapus'), findsOneWidget);
+
+      // Uji race condition Hapus Tahun Ajaran -> banner di dalam modal konfirmasi hapus
+      await tester.tap(find.text('Hapus'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hapus Tahun Ajaran?'), findsOneWidget);
+      service.markInUseForTesting(3);
+      await tester.tap(find.text('Hapus Permanen'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Tahun ajaran memiliki data terkait dan tidak dapat dihapus',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
 
       // PRD F3.5: Tidak ada tombol transisi Next Semester / Naik Kelas
       expect(find.text('Next Semester'), findsNothing);
@@ -196,7 +226,7 @@ void main() {
     });
 
     testWidgets(
-        'StandaloneAcademicYearModuleApp: Edge Case E2 warning on Create, Waka Kurikulum hides Create/Delete, and 403 redirect',
+        'StandaloneAcademicYearModuleApp: Toggle Status Aktif yellow box, Waka Kurikulum banner/hides Create/Delete, and 403 redirects',
         (tester) async {
       await setDesktopSurface(tester);
       final service = DummyAcademicYearApiService(simulatedDelay: Duration.zero);
@@ -206,12 +236,40 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Buka form Tambah -> tampil peringatan Edge Case E2 karena 2026/2027 sudah aktif
-      await tester.tap(find.text('Tambah Tahun Ajaran (Setup Awal)'));
+      // Buka form Tambah -> cek judul, opsional label, & Toggle Status Aktif
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Tambah Tahun Ajaran'));
       await tester.pumpAndSettle();
       expect(find.byType(AcademicYearFormPage), findsOneWidget);
+      expect(find.text('Tambah Tahun Ajaran'), findsAtLeastNWidgets(1));
       expect(find.textContaining('Peringatan Setup/Pemulihan:'), findsOneWidget);
-      expect(find.text('Jadikan Tahun Ajaran Aktif'), findsOneWidget);
+      expect(find.textContaining('Tanggal Mulai (opsional)'), findsOneWidget);
+      expect(find.textContaining('Tanggal Selesai (opsional)'), findsOneWidget);
+
+      // Default isActive false saat sudah ada 2026/2027 aktif -> nyalakan Toggle Status Aktif -> muncul kotak kuning
+      expect(
+        find.text(
+          'Mengaktifkan tahun ajaran ini akan otomatis menonaktifkan tahun ajaran yang sedang aktif.',
+        ),
+        findsNothing,
+      );
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Mengaktifkan tahun ajaran ini akan otomatis menonaktifkan tahun ajaran yang sedang aktif.',
+        ),
+        findsOneWidget,
+      );
+
+      // Validasi kosong & duplikat nama
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nama tahun ajaran wajib diisi'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).first, '2026/2027');
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nama tahun ajaran sudah terdaftar'), findsOneWidget);
 
       // Simpan tahun ajaran baru
       await tester.enterText(find.byType(TextField).first, '2028/2029');
@@ -219,11 +277,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('2028/2029'), findsOneWidget);
 
-      // Pindah ke Waka Kurikulum -> Tambah & Hapus hilang, Edit tetap ada
+      // Pindah ke Waka Kurikulum -> Tambah & Hapus hilang, muncul kotak info biru khusus Waka Kurikulum
       await tester.tap(find.text('Waka Kurikulum (Edit Metadata)'));
       await tester.pumpAndSettle();
-      expect(find.text('Tambah Tahun Ajaran (Setup Awal)'), findsNothing);
+      expect(
+        find.widgetWithText(OutlinedButton, 'Tambah Tahun Ajaran'),
+        findsNothing,
+      );
       expect(find.text('Hapus'), findsNothing);
+      expect(
+        find.text(
+          'Pembuatan tahun ajaran baru dan kenaikan kelas dilakukan lewat tombol Next Semester/Naik Kelas',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Edit Tahun Ajaran'), findsAtLeastNWidgets(1));
 
       // Klik 403 -> buka AccessDeniedPage
@@ -237,6 +304,67 @@ void main() {
       await tester.tap(find.text('Waka Kesiswaan / Guru (403)'));
       await tester.pumpAndSettle();
       expect(find.byType(AccessDeniedPage), findsOneWidget);
+    });
+
+    testWidgets(
+        'Section 8 guards: Waka Kurikulum blocked from Tambah form (403), Guru blocked from Form (403), and Ubah 404 banner',
+        (tester) async {
+      await setDesktopSurface(tester);
+      final service = DummyAcademicYearApiService(simulatedDelay: Duration.zero);
+
+      final originalOnError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        if (details.exceptionAsString().contains('overflowed by')) return;
+        originalOnError?.call(details);
+      };
+      addTearDown(() => FlutterError.onError = originalOnError);
+
+      // 1. Waka Kurikulum mencoba akses Form Tambah langsung -> 403 AccessDeniedPage
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('waka-add'),
+          home: AcademicYearFormPage(
+            apiService: service,
+            currentRole: AcademicYearUserRole.wakaKurikulum,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AccessDeniedPage), findsOneWidget);
+
+      // 2. Guru mencoba akses Form Edit langsung -> 403 AccessDeniedPage
+      final target = await service.getAcademicYearById(3);
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('guru-edit'),
+          home: AcademicYearFormPage(
+            academicYear: target,
+            apiService: service,
+            currentRole: AcademicYearUserRole.guruMapel,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AccessDeniedPage), findsOneWidget);
+
+      // 3. Admin buka Ubah Tahun Ajaran — 2027/2028 lalu dihapus di belakang layar -> banner "Tahun ajaran tidak ditemukan"
+      await tester.pumpWidget(
+        MaterialApp(
+          key: const ValueKey('admin-edit'),
+          home: AcademicYearFormPage(
+            academicYear: target,
+            apiService: service,
+            currentRole: AcademicYearUserRole.admin,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Ubah Tahun Ajaran — 2027/2028'), findsAtLeastNWidgets(1));
+
+      await service.deleteAcademicYear(id: target.id);
+      await tester.tap(find.text('Simpan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tahun ajaran tidak ditemukan'), findsOneWidget);
     });
   });
 }

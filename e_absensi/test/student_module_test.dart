@@ -2,7 +2,6 @@ import 'package:e_absensi/pages/access_denied_page.dart';
 import 'package:e_absensi/pages/account_list_page.dart';
 import 'package:e_absensi/pages/student_data_page.dart';
 import 'package:e_absensi/pages/student_detail_page.dart';
-import 'package:e_absensi/pages/student_form_page.dart';
 import 'package:e_absensi/pages/student_module_main.dart';
 import 'package:e_absensi/services/dummy_student_service.dart';
 import 'package:flutter/material.dart';
@@ -21,18 +20,18 @@ void main() {
       service = DummyStudentApiService(simulatedDelay: Duration.zero);
     });
 
-    test('Pagination returns 6 items per page across 3 pages', () async {
-      final p1 = await service.getStudents(page: 1, limit: 6);
-      expect(p1.items.length, 6);
-      expect(p1.total, 18);
-      expect(p1.totalPages, 3);
+    test('Pagination returns 20 items per page across 2 pages', () async {
+      final p1 = await service.getStudents(page: 1, limit: 20);
+      expect(p1.items.length, 20);
+      expect(p1.total, 24);
+      expect(p1.totalPages, 2);
       expect(p1.items.first.name, 'Ahmad Fauzan Ramadhan');
-      expect(p1.items.last.name, 'Nadia Safira Ananda');
-      expect(p1.items.last.isUnassigned, isTrue);
+      expect(p1.items[5].name, 'Nadia Safira Ananda');
+      expect(p1.items[5].isUnassigned, isTrue);
 
-      final p2 = await service.getStudents(page: 2, limit: 6);
-      expect(p2.items.length, 6);
-      expect(p2.items.first.id, 7);
+      final p2 = await service.getStudents(page: 2, limit: 20);
+      expect(p2.items.length, 4);
+      expect(p2.items.first.id, 21);
     });
 
     test('Partial case-insensitive search by name and NISN works', () async {
@@ -41,7 +40,7 @@ void main() {
       expect(byName.items.first.nisn, '0084519201');
 
       final byNisn = await service.getStudents(search: '0085102');
-      expect(byNisn.items.length, 2);
+      expect(byNisn.items.length, 3);
     });
 
     test('Filter by class, Tanpa Kelas, and status works', () async {
@@ -52,7 +51,7 @@ void main() {
         classId: StudentApiService.unassignedClassFilterId,
         limit: 20,
       );
-      expect(unassigned.items.length, 2);
+      expect(unassigned.items.length, 3);
       expect(unassigned.items.every((s) => s.classId == null), isTrue);
 
       final inactive = await service.getStudents(isActive: false, limit: 20);
@@ -196,18 +195,24 @@ void main() {
       expect(find.text('Data Siswa'), findsWidgets);
       expect(find.text('Tahun Ajaran Aktif'), findsNothing);
 
-      // Data Page 1 Figma
-      expect(find.text('Data Master Siswa'), findsOneWidget);
+      // Data Page 1 sesuai spesifikasi Daftar Siswa
+      expect(find.text('Daftar Siswa'), findsOneWidget);
+      expect(
+        find.text('Data siswa baru muncul otomatis saat siswa mendaftar'),
+        findsOneWidget,
+      );
       expect(find.text('Ahmad Fauzan Ramadhan'), findsOneWidget);
       expect(find.text('Nadia Safira Ananda'), findsOneWidget);
-      expect(find.text('Tanpa Kelas'), findsOneWidget);
-      expect(find.text('Edit Data Siswa'), findsNWidgets(6));
+      expect(find.text('Tanpa Kelas'), findsWidgets);
+      expect(find.text('Menampilkan 1–20 dari 24 siswa'), findsOneWidget);
+      expect(find.text('Edit Data Siswa'), findsNothing);
 
       // Pagination ke halaman 2
       await tester.ensureVisible(find.text('Berikutnya'));
       await tester.tap(find.text('Berikutnya'));
       await tester.pumpAndSettle();
-      expect(find.text('Muhammad Farhan Akbar'), findsOneWidget);
+      expect(find.text('Yusuf Ramadhan'), findsOneWidget);
+      expect(find.text('Menampilkan 21–24 dari 24 siswa'), findsOneWidget);
     });
 
     testWidgets('Role switcher enforces Read-Only, Wali Kelas scope, and 403',
@@ -227,11 +232,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Switch to Waka Kesiswaan (Read-Only)
+      // Switch to Waka Kesiswaan (Read-Only): daftar siswa identik, Detail tanpa input/Simpan/Batal
       await tester.tap(find.text('Waka Kesiswaan (Read-Only)'));
       await tester.pumpAndSettle();
-      expect(find.text('Edit Data Siswa'), findsNothing);
-      expect(find.text('Detail Siswa'), findsNWidgets(6));
+      expect(find.text('Daftar Siswa'), findsOneWidget);
+      await tester.tap(find.text('Ahmad Fauzan Ramadhan'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StudentDetailPage), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Simpan'), findsNothing);
+      expect(find.text('Batal'), findsNothing);
+      expect(find.text('Tidak dapat diubah di sini'), findsOneWidget);
+      await tester.tap(find.text('Daftar Siswa'));
+      await tester.pumpAndSettle();
 
       // Switch to Wali Kelas (X IPA 1) -> filter kelas hilang & hanya X IPA 1 tampil
       await tester.tap(find.text('Wali Kelas (X IPA 1)'));
@@ -284,7 +297,7 @@ void main() {
       expect(find.text('Bagas Pratama Wijaya'), findsNothing);
     });
 
-    testWidgets('Detail Siswa shows KS-44 banner for Tanpa Kelas & Edit validates and saves',
+    testWidgets('Detail & Ubah Siswa shows Tanpa Kelas info box, validates, and saves inline',
         (tester) async {
       tester.view.physicalSize = const Size(1440, 1200);
       tester.view.devicePixelRatio = 1.0;
@@ -301,22 +314,25 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Buka Detail Nadia Safira Ananda (Tanpa Kelas)
+      // Buka Detail & Ubah Nadia Safira Ananda (Tanpa Kelas)
       await tester.ensureVisible(find.text('Nadia Safira Ananda'));
       await tester.tap(find.text('Nadia Safira Ananda'));
       await tester.pumpAndSettle();
 
       expect(find.byType(StudentDetailPage), findsOneWidget);
-      expect(find.text('Catatan Siswa Tanpa Kelas (KS-44)'), findsOneWidget);
-      expect(find.text('Identitas Akademik Siswa'), findsOneWidget);
-      expect(find.text('Aturan Pengelolaan Status'), findsOneWidget);
+      expect(
+        find.text(
+          'Siswa tanpa kelas akan dinonaktifkan otomatis oleh sistem jika tetap tanpa kelas selama 1 bulan.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Perubahan nama akan tampil di seluruh sistem'),
+        findsOneWidget,
+      );
+      expect(find.text('Tidak dapat diubah di sini'), findsOneWidget);
 
-      // Buka Edit Data Siswa dari Detail
-      await tester.tap(find.text('Edit Data Siswa'));
-      await tester.pumpAndSettle();
-      expect(find.byType(StudentFormPage), findsOneWidget);
-
-      // Uji validasi realtime NISN < 10 digit
+      // Uji validasi realtime NISN < 10 digit langsung di halaman Detail & Ubah
       final nisnField = find.byType(TextField).at(1);
       await tester.enterText(nisnField, '12345');
       await tester.pump();
@@ -330,7 +346,7 @@ void main() {
       await tester.tap(find.text('Lanjut Mengedit'));
       await tester.pumpAndSettle();
 
-      // Kembalikan NISN valid, ubah nama, dan simpan
+      // Kembalikan NISN valid, ubah nama, simpan -> kembali ke Daftar Siswa dengan data terbarui & users.name tersinkron
       await tester.enterText(nisnField, '0085102933');
       final nameField = find.byType(TextField).first;
       await tester.enterText(nameField, 'Nadia Safira Updated');
@@ -338,9 +354,12 @@ void main() {
       await tester.tap(find.text('Simpan'));
       await tester.pumpAndSettle();
 
-      // Kembali ke Detail dengan nama terbaru
-      expect(find.byType(StudentDetailPage), findsOneWidget);
-      expect(find.text('Nadia Safira Updated'), findsWidgets);
+      expect(find.byType(StudentDataPage), findsOneWidget);
+      expect(find.text('Nadia Safira Updated'), findsOneWidget);
+      expect(
+        service.getSyncedUserName(email: 'nadia.safira@siswa.sch.id'),
+        'Nadia Safira Updated',
+      );
     });
 
     testWidgets('AccountListPage regression: sidebar navigates to Data Siswa',
@@ -370,10 +389,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(StudentDataPage), findsOneWidget);
-      expect(find.text('Data Master Siswa'), findsOneWidget);
+      expect(find.text('Daftar Siswa'), findsOneWidget);
     });
 
-    testWidgets('StandaloneStudentModuleApp boots and navigates List -> Detail -> Edit',
+    testWidgets('StandaloneStudentModuleApp boots and navigates List -> Detail & Ubah',
         (tester) async {
       tester.view.physicalSize = const Size(1440, 1100);
       tester.view.devicePixelRatio = 1.0;
@@ -386,15 +405,12 @@ void main() {
       expect(find.byType(StudentDataPage), findsOneWidget);
       expect(find.text('Ahmad Fauzan Ramadhan'), findsOneWidget);
 
-      // Navigate to Detail Siswa
+      // Navigate to Detail & Ubah Siswa (halaman terpadu)
       await tester.tap(find.text('Ahmad Fauzan Ramadhan'));
       await tester.pumpAndSettle();
       expect(find.byType(StudentDetailPage), findsOneWidget);
-
-      // Navigate to Edit Data Siswa
-      await tester.tap(find.text('Edit Data Siswa'));
-      await tester.pumpAndSettle();
-      expect(find.byType(StudentFormPage), findsOneWidget);
+      expect(find.text('Simpan'), findsOneWidget);
+      expect(find.text('Batal'), findsOneWidget);
     });
   });
 }

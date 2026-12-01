@@ -13,7 +13,6 @@ import 'package:e_absensi/pages/access_denied_page.dart';
 import 'package:e_absensi/pages/register_page.dart';
 import 'package:e_absensi/pages/student_data_page.dart';
 import 'package:e_absensi/pages/student_detail_page.dart';
-import 'package:e_absensi/pages/student_form_page.dart';
 import 'package:e_absensi/services/dummy_student_service.dart';
 
 void main() {
@@ -63,11 +62,11 @@ void main() {
       expect(find.text('Manajemen akun'), findsOneWidget);
       expect(find.text('Data Siswa'), findsWidgets);
 
-      // Konten utama sesuai Figma
-      expect(find.text('Data Master Siswa'), findsOneWidget);
+      // Konten utama sesuai spesifikasi Daftar Siswa
+      expect(find.text('Daftar Siswa'), findsOneWidget);
       expect(find.text('Ahmad Fauzan Ramadhan'), findsOneWidget);
       expect(find.text('Nadia Safira Ananda'), findsOneWidget);
-      expect(find.text('Tanpa Kelas'), findsOneWidget);
+      expect(find.text('Tanpa Kelas'), findsWidgets);
     });
 
     testWidgets('Detail Siswa (KS-44) dan Edit Data Siswa berjalan dengan baik',
@@ -88,18 +87,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Buka Detail siswa Tanpa Kelas -> cek banner info KS-44
+      // Buka Detail & Ubah siswa Tanpa Kelas -> cek kotak info biru muda & validasi NISN langsung
       await tester.ensureVisible(find.text('Nadia Safira Ananda'));
       await tester.tap(find.text('Nadia Safira Ananda'));
       await tester.pumpAndSettle();
 
       expect(find.byType(StudentDetailPage), findsOneWidget);
-      expect(find.text('Catatan Siswa Tanpa Kelas (KS-44)'), findsOneWidget);
-
-      // Buka halaman Edit Data Siswa & uji validasi NISN
-      await tester.tap(find.text('Edit Data Siswa'));
-      await tester.pumpAndSettle();
-      expect(find.byType(StudentFormPage), findsOneWidget);
+      expect(
+        find.text(
+          'Siswa tanpa kelas akan dinonaktifkan otomatis oleh sistem jika tetap tanpa kelas selama 1 bulan.',
+        ),
+        findsOneWidget,
+      );
 
       final nisnField = find.byType(TextField).at(1);
       await tester.enterText(nisnField, '12345');

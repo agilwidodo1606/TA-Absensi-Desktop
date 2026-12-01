@@ -5,6 +5,8 @@
 // UI dari data & kontrak (ClassApiService) sehingga integrasi backend Go
 // nantinya cukup menambahkan implementasi HTTP tanpa mengubah halaman UI.
 
+import 'academic_year_service.dart';
+
 enum ClassUserRole {
   admin,
   wakaKurikulum,
@@ -136,13 +138,13 @@ class ClassItem {
   String get gradeLabel {
     switch (gradeLevel) {
       case 10:
-        return 'Kelas X';
+        return '10';
       case 11:
-        return 'Kelas XI';
+        return '11';
       case 12:
-        return 'Kelas XII';
+        return '12';
       default:
-        return 'Kelas $gradeLevel';
+        return '$gradeLevel';
     }
   }
 
@@ -270,6 +272,7 @@ abstract class ClassApiService {
   /// `DELETE /classes/{id}` — hanya untuk kelas tanpa siswa/riwayat.
   Future<void> deleteClass({
     required int id,
+    String? updatedAt,
     ClassUserRole actorRole = ClassUserRole.admin,
   });
 }
@@ -278,12 +281,16 @@ abstract class ClassApiService {
 class DummyClassApiService implements ClassApiService {
   DummyClassApiService({
     this.simulatedDelay = const Duration(milliseconds: 200),
+    this.academicYearService,
   })  : _academicYears = _buildAcademicYears(),
         _classes = List<ClassItem>.from(_buildInitialClasses());
 
-  static final DummyClassApiService shared = DummyClassApiService();
+  static final DummyClassApiService shared = DummyClassApiService(
+    academicYearService: DummyAcademicYearApiService.shared,
+  );
 
   final Duration simulatedDelay;
+  final AcademicYearApiService? academicYearService;
   final List<AcademicYearOption> _academicYears;
   final List<ClassItem> _classes;
   final List<ClassActivityLog> _activityLogs = [];
@@ -291,10 +298,29 @@ class DummyClassApiService implements ClassApiService {
   int _nextId = 100;
   bool simulateNextFetchError = false;
 
+  List<AcademicYearOption> _currentAcademicYears() {
+    if (academicYearService is! DummyAcademicYearApiService) {
+      return _academicYears;
+    }
+    final live =
+        (academicYearService as DummyAcademicYearApiService).allAcademicYearsSnapshot;
+    return live
+        .map(
+          (y) => AcademicYearOption(
+            id: y.id,
+            name: y.name,
+            activeSemester: y.activeSemester.displayLabel,
+            isActive: y.isActive,
+          ),
+        )
+        .toList();
+  }
+
+  List<ClassItem> get allClassesSnapshot => List.unmodifiable(_classes);
   List<AcademicYearOption> get allAcademicYears =>
-      List.unmodifiable(_academicYears);
+      List.unmodifiable(_currentAcademicYears());
   List<AcademicYearOption> get activeAcademicYears =>
-      List.unmodifiable(_academicYears.where((y) => y.isActive));
+      List.unmodifiable(_currentAcademicYears().where((y) => y.isActive));
   List<ClassActivityLog> get activityLogs => List.unmodifiable(_activityLogs);
 
   static List<AcademicYearOption> _buildAcademicYears() => const [
@@ -526,7 +552,7 @@ class DummyClassApiService implements ClassApiService {
       throw const ClassApiException(
         statusCode: 500,
         code: 'INTERNAL_ERROR',
-        message: 'Gagal memuat data kelas. Silakan coba lagi.',
+        message: 'Gagal memuat data kelas. Coba lagi.',
       );
     }
 
@@ -591,7 +617,7 @@ class DummyClassApiService implements ClassApiService {
 
   @override
   Future<List<AcademicYearOption>> getAcademicYearOptions() async {
-    return List<AcademicYearOption>.unmodifiable(_academicYears);
+    return List<AcademicYearOption>.unmodifiable(_currentAcademicYears());
   }
 
   void _validateFields({
@@ -619,8 +645,8 @@ class DummyClassApiService implements ClassApiService {
       );
     }
 
-    if (academicYearId == null ||
-        !_academicYears.any((y) => y.id == academicYearId)) {
+    final years = _currentAcademicYears();
+    if (academicYearId == null || !years.any((y) => y.id == academicYearId)) {
       throw const ClassApiException(
         statusCode: 422,
         code: 'VALIDATION_ERROR',
@@ -665,7 +691,9 @@ class DummyClassApiService implements ClassApiService {
       academicYearId: academicYearId,
     );
 
-    final year = _academicYears.firstWhere((y) => y.id == academicYearId);
+    final year = _currentAcademicYears().firstWhere(
+      (y) => y.id == academicYearId,
+    );
     final now = DateTime.now().toUtc();
     final created = ClassItem(
       id: _nextId++,
@@ -682,6 +710,11 @@ class DummyClassApiService implements ClassApiService {
     );
 
     _classes.insert(0, created);
+    if (academicYearService is DummyAcademicYearApiService) {
+      (academicYearService as DummyAcademicYearApiService).markInUseForTesting(
+        year.id,
+      );
+    }
     _activityLogs.insert(
       0,
       ClassActivityLog(
@@ -738,7 +771,9 @@ class DummyClassApiService implements ClassApiService {
       excludeId: id,
     );
 
-    final year = _academicYears.firstWhere((y) => y.id == academicYearId);
+    final year = _currentAcademicYears().firstWhere(
+      (y) => y.id == academicYearId,
+    );
     final now = DateTime.now().toUtc();
     final updated = existing.copyWith(
       name: name.trim(),
@@ -798,6 +833,7 @@ class DummyClassApiService implements ClassApiService {
   @override
   Future<void> deleteClass({
     required int id,
+    String? updatedAt,
     ClassUserRole actorRole = ClassUserRole.admin,
   }) async {
     if (simulatedDelay > Duration.zero) {
@@ -816,6 +852,13 @@ class DummyClassApiService implements ClassApiService {
     }
 
     final target = _classes[idx];
+    if (updatedAt != null && target.updatedAt != updatedAt) {
+      throw const ClassApiException(
+        statusCode: 409,
+        code: 'STALE_DATA',
+        message: 'Data ini sudah berubah, muat ulang halaman',
+      );
+    }
     if (!target.canBeDeletedPermanently) {
       throw const ClassApiException(
         statusCode: 409,
@@ -849,6 +892,16 @@ class DummyClassApiService implements ClassApiService {
     if (idx == -1) return;
     _classes[idx] = _classes[idx].copyWith(
       updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+  }
+
+  /// Helper pengujian untuk menyimulasikan race condition saat kelas mulai terisi siswa.
+  void markInUseForTesting(int classId, {int studentCount = 1}) {
+    final idx = _classes.indexWhere((c) => c.id == classId);
+    if (idx == -1) return;
+    _classes[idx] = _classes[idx].copyWith(
+      studentCount: studentCount,
+      hasHistory: true,
     );
   }
 }

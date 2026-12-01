@@ -197,6 +197,7 @@ abstract class SubjectApiService {
   /// `DELETE /subjects/{id}` — hanya jika belum dirujuk Guru/Jadwal/Jurnal.
   Future<void> deleteSubject({
     required int id,
+    String? updatedAt,
     SubjectUserRole actorRole = SubjectUserRole.admin,
   });
 }
@@ -216,6 +217,7 @@ class DummySubjectApiService implements SubjectApiService {
   int _nextId = 100;
   bool simulateNextFetchError = false;
 
+  List<SubjectItem> get allSubjectsSnapshot => List.unmodifiable(_subjects);
   List<SubjectActivityLog> get activityLogs => List.unmodifiable(_activityLogs);
 
   static List<SubjectItem> _buildInitialSubjects() => const [
@@ -572,6 +574,7 @@ class DummySubjectApiService implements SubjectApiService {
   @override
   Future<void> deleteSubject({
     required int id,
+    String? updatedAt,
     SubjectUserRole actorRole = SubjectUserRole.admin,
   }) async {
     if (simulatedDelay > Duration.zero) {
@@ -590,6 +593,13 @@ class DummySubjectApiService implements SubjectApiService {
     }
 
     final target = _subjects[idx];
+    if (updatedAt != null && target.updatedAt != updatedAt) {
+      throw const SubjectApiException(
+        statusCode: 409,
+        code: 'STALE_DATA',
+        message: 'Data ini sudah berubah, muat ulang halaman',
+      );
+    }
     if (target.isReferenced) {
       throw const SubjectApiException(
         statusCode: 409,
@@ -620,5 +630,21 @@ class DummySubjectApiService implements SubjectApiService {
     _subjects[idx] = _subjects[idx].copyWith(
       updatedAt: DateTime.now().toUtc().toIso8601String(),
     );
+  }
+
+  void markReferencedForTesting(int subjectId) {
+    final idx = _subjects.indexWhere((s) => s.id == subjectId);
+    if (idx == -1) return;
+    _subjects[idx] = _subjects[idx].copyWith(isReferenced: true);
+  }
+
+  /// Menandai mata pelajaran sebagai terpakai ketika dirujuk oleh Data Guru (F3.2) / Jadwal.
+  void markReferencedByCode(String code) {
+    final normalized = code.trim().toUpperCase();
+    final idx = _subjects.indexWhere(
+      (s) => s.code.trim().toUpperCase() == normalized,
+    );
+    if (idx == -1) return;
+    _subjects[idx] = _subjects[idx].copyWith(isReferenced: true);
   }
 }

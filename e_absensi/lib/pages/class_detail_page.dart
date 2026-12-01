@@ -2,9 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../services/class_service.dart';
+import '../services/dummy_student_service.dart';
+import '../services/student_service.dart';
 import '../widgets/app_sidebar.dart';
+import '../widgets/entity_confirm_dialog.dart';
 import '../widgets/master_data_top_bar.dart';
+import 'access_denied_page.dart';
 import 'class_form_page.dart';
+import 'student_detail_page.dart';
+
+/// Memetakan [ClassApiException] ke [EntityConfirmFailure] untuk modal bersama.
+EntityConfirmFailure mapClassConfirmError(Object error) {
+  if (error is ClassApiException) {
+    if (error.isClassInUse) {
+      return EntityConfirmFailure(EntityConfirmErrorKind.inUse, error.message);
+    }
+    if (error.isStaleData || error.statusCode == 404) {
+      return const EntityConfirmFailure(
+        EntityConfirmErrorKind.staleOrNotFound,
+        'Data ini sudah berubah, muat ulang halaman',
+      );
+    }
+    return EntityConfirmFailure(EntityConfirmErrorKind.generic, error.message);
+  }
+  return EntityConfirmFailure(EntityConfirmErrorKind.generic, error.toString());
+}
 
 /// Hasil navigasi kembali dari [ClassDetailPage] ke [ClassDataPage].
 class ClassDetailResult {
@@ -21,13 +43,17 @@ class ClassDetailResult {
 
 /// Halaman Detail Kelas (Epic 3 - F3.3) -> GET /classes/{id}
 ///
-/// Mengikuti desain Figma Detail Kelas + aturan PRD F3.3:
-/// - 4 kartu ringkasan (Nama Kelas, Tingkat & Tahun Ajaran, Kartu Wali Kelas
-///   read-only + ikon gembok + "Diatur di Manajemen Wali Kelas", Jumlah Anggota)
-/// - Daftar Anggota Siswa (Read-Only) dengan proteksi Security S2 untuk role Siswa
-/// - Tombol `Edit Kelas`, `Nonaktifkan`/`Aktifkan`, dan `Hapus` (hanya tampil
-///   jika belum memiliki siswa maupun riwayat) — seluruh tombol kelola disembunyikan
-///   untuk role lihat-saja.
+/// Mengikuti spesifikasi "5. Halaman Detail Kelas":
+/// - Breadcrumb: `Daftar Kelas / [Nama Kelas]`
+/// - Header: nama kelas font besar + Badge Status (Aktif/Nonaktif)
+/// - Kartu `Informasi Kelas`: Tingkat & Tahun Ajaran
+/// - Kartu `Wali Kelas`: read-only, ikon gembok, nama wali kelas atau `"Belum ditentukan"`
+///   abu-abu + sub-teks `"Diatur di Manajemen Wali Kelas"`
+/// - Kartu `Anggota Kelas (N siswa)`: daftar siswa read-only (nama + NISN per baris,
+///   bisa diklik ke Detail Siswa), tanpa tombol tambah/hapus anggota
+/// - Baris tombol aksi urutan tetap: `"Ubah"` (outline) -> `"Nonaktifkan"`/`"Aktifkan"`
+///   -> `"Hapus"` (outline merah, hanya digambar bila belum punya siswa/riwayat)
+///   dan seluruh baris tombol disembunyikan jika bukan Admin/Waka Kurikulum.
 class ClassDetailPage extends StatefulWidget {
   final ClassItem classItem;
   final List<AcademicYearOption> academicYearOptions;
@@ -55,9 +81,11 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
   static const Color _borderColor = Color(0xFFE5E7EB);
   static const Color _textDark = Color(0xFF1E1B2E);
   static const Color _textMuted = Color(0xFF6B7280);
+  static const Color _textSubtle = Color(0xFF9CA3AF);
   static const Color _primaryBlue = Color(0xFF1D5CE5);
   static const Color _dangerRed = Color(0xFFDC2626);
   static const Color _successGreen = Color(0xFF15803D);
+  static const Color _warningAmber = Color(0xFFD97706);
 
   late ClassItem _item;
   bool _hasChanged = false;
@@ -81,6 +109,69 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
         ),
       );
     }
+  }
+
+  StudentUserRole _mapStudentRole(ClassUserRole role) {
+    switch (role) {
+      case ClassUserRole.admin:
+        return StudentUserRole.admin;
+      case ClassUserRole.wakaKurikulum:
+        return StudentUserRole.wakaKurikulum;
+      case ClassUserRole.wakaKesiswaan:
+        return StudentUserRole.wakaKesiswaan;
+      case ClassUserRole.waliKelas:
+        return StudentUserRole.waliKelas;
+      case ClassUserRole.guruMapel:
+        return StudentUserRole.guruMapel;
+      case ClassUserRole.siswaInti:
+        return StudentUserRole.siswaInti;
+      case ClassUserRole.siswa:
+      case ClassUserRole.unauthorized:
+        return StudentUserRole.siswa;
+    }
+  }
+
+  Future<void> _openStudentDetail(ClassStudentMember member) async {
+    final studentService = DummyStudentApiService.shared;
+    final mappedRole = _mapStudentRole(widget.currentRole);
+
+    StudentItem target;
+    try {
+      target = await studentService.getStudentById(
+        member.id,
+        actorRole: mappedRole,
+        assignedClassId: _item.id,
+      );
+    } catch (_) {
+      target = StudentItem(
+        id: member.id,
+        userId: member.id,
+        name: member.name,
+        nisn: member.nisn,
+        email: '${member.name.toLowerCase().replaceAll(' ', '.')}@siswa.sch.id',
+        classId: _item.id,
+        className: _item.name,
+        isActive: member.isActive,
+        updatedAt: _item.updatedAt,
+        waliKelasName: _item.waliKelasName,
+      );
+    }
+
+    if (!mounted) return;
+    await Navigator.push<StudentItem>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => StudentDetailPage(
+          student: target,
+          classOptions: studentService.allClasses,
+          apiService: studentService,
+          currentRole: mappedRole,
+          currentUserName: widget.currentUserName,
+          assignedClassIdForWaliKelas: _item.id,
+          onSidebarNavigate: widget.onSidebarNavigate,
+        ),
+      ),
+    );
   }
 
   Future<void> _openEditPage() async {
@@ -116,87 +207,26 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
     }
   }
 
-  Future<void> _confirmToggleActive() async {
-    if (!_canManage || _isProcessing) return;
-    final nextActive = !_item.isActive;
-    final actionLabel = nextActive ? 'Aktifkan' : 'Nonaktifkan';
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text(
-          '$actionLabel Kelas "${_item.name}"?',
-          style: GoogleFonts.poppins(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: _textDark,
-          ),
-        ),
-        content: Text(
-          nextActive
-              ? 'Kelas ini akan kembali muncul pada pilihan kelas aktif untuk penempatan siswa dan penjadwalan.'
-              : 'Kelas nonaktif akan disembunyikan dari dropdown pilihan aktif tanpa menghapus data maupun riwayat historisnya.',
-          style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
-              'Batal',
-              style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: nextActive ? _successGreen : _dangerRed,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: Text(
-              'Ya, $actionLabel',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-    setState(() => _isProcessing = true);
-
+  Future<void> _reloadDetail() async {
     try {
-      final updated = await widget.apiService.setClassActive(
-        id: _item.id,
-        isActive: nextActive,
-        updatedAt: _item.updatedAt,
+      final fresh = await widget.apiService.getClassById(
+        _item.id,
         actorRole: widget.currentRole,
       );
       if (!mounted) return;
       setState(() {
-        _item = updated;
+        _item = fresh;
         _hasChanged = true;
-        _isProcessing = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Kelas "${updated.name}" berhasil di${nextActive ? 'aktifkan' : 'nonaktifkan'} (CLASS_UPDATED tercatat).',
-            style: GoogleFonts.poppins(fontSize: 12.5),
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
     } on ClassApiException catch (e) {
       if (!mounted) return;
-      setState(() => _isProcessing = false);
+      if (e.statusCode == 404) {
+        Navigator.pop(
+          context,
+          const ClassDetailResult(changed: true, deleted: true),
+        );
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(e.message, style: GoogleFonts.poppins(fontSize: 12.5)),
@@ -207,77 +237,103 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
     }
   }
 
-  Future<void> _confirmDelete() async {
-    if (!_canManage || !_item.canBeDeletedPermanently || _isProcessing) return;
+  Future<void> _confirmToggleActive() async {
+    if (!_canManage || _isProcessing) return;
+    final nextActive = !_item.isActive;
 
-    final confirmed = await showDialog<bool>(
+    final outcome = await EntityConfirmDialog.show<ClassItem>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text(
-          'Hapus Permanen Kelas "${_item.name}"?',
-          style: GoogleFonts.poppins(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: _textDark,
-          ),
-        ),
-        content: Text(
-          'Kelas ini belum memiliki siswa maupun riwayat apa pun sehingga dapat dihapus permanen. Tindakan ini tidak dapat dibatalkan.',
-          style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
-              'Batal',
-              style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _dangerRed,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: Text(
-              'Hapus Permanen',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
+      kind: EntityKind.kelas,
+      actionType: nextActive
+          ? EntityActionType.activate
+          : EntityActionType.deactivate,
+      itemName: _item.name,
+      isCurrentlyActive: _item.isActive,
+      mapError: mapClassConfirmError,
+      onConfirm: () => widget.apiService.setClassActive(
+        id: _item.id,
+        isActive: nextActive,
+        updatedAt: _item.updatedAt,
+        actorRole: widget.currentRole,
       ),
     );
 
-    if (confirmed != true || !mounted) return;
-    setState(() => _isProcessing = true);
+    if (outcome == null || !mounted) return;
+    if (outcome.reloadRequired) {
+      await _reloadDetail();
+      return;
+    }
+    final updated = outcome.data;
+    if (updated == null) return;
+    setState(() {
+      _item = updated;
+      _hasChanged = true;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Kelas "${_item.name}" berhasil di${nextActive ? 'aktifkan' : 'nonaktifkan'} (CLASS_UPDATED tercatat).',
+          style: GoogleFonts.poppins(fontSize: 12.5),
+        ),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
-    try {
-      await widget.apiService.deleteClass(
+  Future<void> _confirmDelete() async {
+    if (!_canManage || !_item.canBeDeletedPermanently || _isProcessing) return;
+
+    final outcome = await EntityConfirmDialog.show<ClassItem?>(
+      context: context,
+      kind: EntityKind.kelas,
+      actionType: EntityActionType.delete,
+      itemName: _item.name,
+      isCurrentlyActive: _item.isActive,
+      mapError: mapClassConfirmError,
+      onConfirm: () async {
+        await widget.apiService.deleteClass(
+          id: _item.id,
+          updatedAt: _item.updatedAt,
+          actorRole: widget.currentRole,
+        );
+        return null;
+      },
+      onDeactivateInstead: () => widget.apiService.setClassActive(
         id: _item.id,
+        isActive: false,
+        updatedAt: _item.updatedAt,
         actorRole: widget.currentRole,
+      ),
+    );
+
+    if (outcome == null || !mounted) return;
+    if (outcome.reloadRequired) {
+      await _reloadDetail();
+      return;
+    }
+    if (outcome.deactivatedInstead) {
+      final updated = outcome.data;
+      if (updated != null) {
+        setState(() {
+          _item = updated;
+          _hasChanged = true;
+        });
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Kelas "${_item.name}" dinonaktifkan (CLASS_UPDATED tercatat).',
+            style: GoogleFonts.poppins(fontSize: 12.5),
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
       );
-      if (!mounted) return;
+      return;
+    }
+    if (outcome.deleted) {
       Navigator.pop(
         context,
         const ClassDetailResult(changed: true, deleted: true),
-      );
-    } on ClassApiException catch (e) {
-      if (!mounted) return;
-      setState(() => _isProcessing = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message, style: GoogleFonts.poppins(fontSize: 12.5)),
-          backgroundColor: _dangerRed,
-          behavior: SnackBarBehavior.floating,
-        ),
       );
     }
   }
@@ -302,6 +358,20 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.currentRole.canViewClass) {
+      return AccessDeniedPage(
+        customMessage:
+            'Anda tidak memiliki izin untuk mengakses Detail Kelas (403 Forbidden).',
+        onBackToDashboard: () {
+          if (Navigator.canPop(context)) {
+            Navigator.of(context).pop();
+          } else {
+            Navigator.pushReplacementNamed(context, '/beranda');
+          }
+        },
+      );
+    }
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -354,46 +424,19 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              InkWell(
-                                borderRadius: BorderRadius.circular(6),
-                                onTap: _popBack,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 4,
-                                    horizontal: 2,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(
-                                        Icons.arrow_back_rounded,
-                                        size: 16,
-                                        color: _textMuted,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        'Kembali ke Daftar Kelas',
-                                        style: GoogleFonts.poppins(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w500,
-                                          color: _textMuted,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
+                              // Breadcrumb: "Daftar Kelas / [Nama Kelas]"
+                              _buildInlineBreadcrumb(),
+                              const SizedBox(height: 14),
 
-                              // Header + Tombol Aksi
+                              // Header + Baris Tombol Aksi
                               _buildPageHeader(isWide),
                               const SizedBox(height: 22),
 
-                              // 4 Kartu Ringkasan sesuai Figma Detail Kelas
-                              _buildSummaryCards(isWide),
+                              // Kartu "Informasi Kelas" & Kartu "Wali Kelas"
+                              _buildInfoCardsRow(isWide),
                               const SizedBox(height: 20),
 
-                              // Daftar Anggota Siswa (Read-Only)
+                              // Kartu "Anggota Kelas (N siswa)"
                               _buildStudentMembersCard(),
                             ],
                           ),
@@ -410,47 +453,110 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
     );
   }
 
-  Widget _buildPageHeader(bool isWide) {
-    final titleBlock = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _buildInlineBreadcrumb() {
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              'Kelas ${_item.name}',
+        InkWell(
+          borderRadius: BorderRadius.circular(4),
+          onTap: _popBack,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+            child: Text(
+              'Daftar Kelas',
               style: GoogleFonts.poppins(
-                fontSize: 24,
-                fontWeight: FontWeight.w700,
-                color: _textDark,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: _primaryBlue,
               ),
             ),
-            MasterDataStatusBadge(isActive: _item.isActive),
-          ],
+          ),
         ),
-        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text(
+            '/',
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              color: _textSubtle,
+            ),
+          ),
+        ),
         Text(
-          'Tahun Ajaran ${_item.academicYearName} · Tingkat ${_item.gradeLabel} · ${_item.studentCount} Anggota Siswa',
-          style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
+          _item.name,
+          style: GoogleFonts.poppins(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: _textDark,
+          ),
         ),
       ],
     );
+  }
 
+  Widget _buildPageHeader(bool isWide) {
+    final titleBlock = Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          _item.name,
+          style: GoogleFonts.poppins(
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            color: _textDark,
+            letterSpacing: -0.2,
+          ),
+        ),
+        MasterDataStatusBadge(isActive: _item.isActive),
+      ],
+    );
+
+    // Urutan tetap: "Ubah" (outline) -> "Nonaktifkan"/"Aktifkan" (peringatan/normal)
+    // -> "Hapus" (outline merah, hanya bila kelas belum punya siswa/riwayat)
+    // Role bukan Admin/Waka Kurikulum -> seluruh baris tombol aksi tidak digambar.
     final actionButtons = _canManage
         ? Wrap(
             spacing: 10,
             runSpacing: 10,
             children: [
+              OutlinedButton.icon(
+                onPressed: _isProcessing ? null : _openEditPage,
+                icon: const Icon(
+                  Icons.edit_outlined,
+                  size: 16,
+                  color: _textDark,
+                ),
+                label: Text(
+                  'Ubah',
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: _textDark,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _textDark,
+                  backgroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xFFD1D5DB)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
               OutlinedButton(
                 onPressed: _isProcessing ? null : _confirmToggleActive,
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: _item.isActive ? _dangerRed : _successGreen,
+                  foregroundColor: _item.isActive ? _warningAmber : _successGreen,
                   backgroundColor: Colors.white,
                   side: BorderSide(
                     color: _item.isActive
-                        ? const Color(0xFFFCA5A5)
+                        ? const Color(0xFFFCD34D)
                         : const Color(0xFF86EFAC),
                   ),
                   padding: const EdgeInsets.symmetric(
@@ -482,7 +588,7 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
                   ),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: _dangerRed,
-                    backgroundColor: const Color(0xFFFEF2F2),
+                    backgroundColor: Colors.white,
                     side: const BorderSide(color: Color(0xFFFCA5A5)),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
@@ -493,34 +599,6 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
                     ),
                   ),
                 ),
-              ElevatedButton.icon(
-                onPressed: _isProcessing ? null : _openEditPage,
-                icon: const Icon(
-                  Icons.edit_outlined,
-                  size: 16,
-                  color: Colors.white,
-                ),
-                label: Text(
-                  'Edit Kelas',
-                  style: GoogleFonts.poppins(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _primaryBlue,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
             ],
           )
         : const SizedBox.shrink();
@@ -528,7 +606,7 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
     if (isWide) {
       return Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(child: titleBlock),
           if (_canManage) ...[
@@ -551,39 +629,18 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
     );
   }
 
-  Widget _buildSummaryCards(bool isWide) {
-    final cards = [
-      _buildSummaryCard(
-        label: 'Nama Kelas',
-        value: _item.name,
-      ),
-      _buildSummaryCard(
-        label: 'Tingkat & Tahun Ajaran',
-        value: '${_item.gradeLabel} · ${_item.academicYearName}',
-      ),
-      // PRD F3.3: Kartu Wali Kelas read-only dengan ikon gembok + "Diatur di Manajemen Wali Kelas"
-      _buildSummaryCard(
-        label: 'Wali Kelas (Read-Only)',
-        value: _item.waliKelasName ?? 'Belum Ditentukan',
-        showLockIcon: true,
-        footnote: 'Diatur di Manajemen Wali Kelas',
-      ),
-      _buildSummaryCard(
-        label: 'Jumlah Anggota Kelas',
-        value: '${_item.studentCount} Siswa',
-        valueColor: _primaryBlue,
-      ),
-    ];
+  Widget _buildInfoCardsRow(bool isWide) {
+    final infoCard = _buildInformasiKelasCard();
+    final waliCard = _buildWaliKelasCard();
 
     if (isWide) {
       return IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (int i = 0; i < cards.length; i++) ...[
-              if (i > 0) const SizedBox(width: 14),
-              Expanded(child: cards[i]),
-            ],
+            Expanded(child: infoCard),
+            const SizedBox(width: 16),
+            Expanded(child: waliCard),
           ],
         ),
       );
@@ -591,23 +648,17 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
 
     return Column(
       children: [
-        for (int i = 0; i < cards.length; i++) ...[
-          if (i > 0) const SizedBox(height: 12),
-          SizedBox(width: double.infinity, child: cards[i]),
-        ],
+        SizedBox(width: double.infinity, child: infoCard),
+        const SizedBox(height: 14),
+        SizedBox(width: double.infinity, child: waliCard),
       ],
     );
   }
 
-  Widget _buildSummaryCard({
-    required String label,
-    required String value,
-    Color? valueColor,
-    bool showLockIcon = false,
-    String? footnote,
-  }) {
+  /// Kartu "Informasi Kelas" — Tingkat, Tahun Ajaran
+  Widget _buildInformasiKelasCard() {
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
@@ -615,50 +666,136 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
+          Text(
+            'Informasi Kelas',
+            style: GoogleFonts.poppins(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: _textDark,
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          ),
           Row(
             children: [
-              if (showLockIcon) ...[
-                const Icon(
-                  Icons.lock_outline_rounded,
-                  size: 14,
-                  color: _textMuted,
-                ),
-                const SizedBox(width: 5),
-              ],
               Expanded(
-                child: Text(
-                  label,
-                  style: GoogleFonts.poppins(fontSize: 12, color: _textMuted),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tingkat',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: _textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _item.gradeLabel,
+                      style: GoogleFonts.poppins(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: _textDark,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tahun Ajaran',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: _textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _item.academicYearName,
+                      style: GoogleFonts.poppins(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: _textDark,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: GoogleFonts.poppins(
-              fontSize: 15.5,
-              fontWeight: FontWeight.w700,
-              color: valueColor ?? _textDark,
-            ),
-          ),
-          if (footnote != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              footnote,
-              style: GoogleFonts.poppins(
-                fontSize: 11,
-                color: const Color(0xFF9CA3AF),
-              ),
-            ),
-          ],
         ],
       ),
     );
   }
 
+  /// Kartu "Wali Kelas" — read-only, ikon gembok, nama wali kelas
+  /// atau teks abu-abu "Belum ditentukan", sub-teks kecil "Diatur di Manajemen Wali Kelas"
+  Widget _buildWaliKelasCard() {
+    final hasWali =
+        _item.waliKelasName != null && _item.waliKelasName!.trim().isNotEmpty;
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.lock_outline_rounded,
+                size: 16,
+                color: _textMuted,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Wali Kelas',
+                style: GoogleFonts.poppins(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: _textDark,
+                ),
+              ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: Color(0xFFF1F5F9)),
+          ),
+          Text(
+            hasWali ? _item.waliKelasName! : 'Belum ditentukan',
+            style: GoogleFonts.poppins(
+              fontSize: 15,
+              fontWeight: hasWali ? FontWeight.w700 : FontWeight.w500,
+              color: hasWali ? _textDark : _textSubtle,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Diatur di Manajemen Wali Kelas',
+            style: GoogleFonts.poppins(
+              fontSize: 11.5,
+              color: _textSubtle,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Kartu "Anggota Kelas (N siswa)" — daftar siswa read-only
+  /// (nama + NISN per baris, bisa diklik ke Detail Siswa), tanpa tombol tambah/hapus anggota.
   Widget _buildStudentMembersCard() {
     return Container(
       width: double.infinity,
@@ -673,25 +810,13 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  'Daftar Anggota Siswa (Read-Only)',
-                  style: GoogleFonts.poppins(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: _textDark,
-                  ),
-                ),
-                Text(
-                  'Keanggotaan siswa dikelola melalui Fitur Kelas & Data Siswa',
-                  style: GoogleFonts.poppins(fontSize: 12, color: _textMuted),
-                ),
-              ],
+            child: Text(
+              'Anggota Kelas (${_item.studentCount} siswa)',
+              style: GoogleFonts.poppins(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: _textDark,
+              ),
             ),
           ),
 
@@ -751,10 +876,10 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
               ),
               child: Row(
                 children: [
-                  SizedBox(
-                    width: 48,
+                  Expanded(
+                    flex: 4,
                     child: Text(
-                      'No',
+                      'Nama',
                       style: GoogleFonts.poppins(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
@@ -763,7 +888,7 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
                     ),
                   ),
                   Expanded(
-                    flex: 2,
+                    flex: 3,
                     child: Text(
                       'NISN',
                       style: GoogleFonts.poppins(
@@ -773,31 +898,7 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
                       ),
                     ),
                   ),
-                  Expanded(
-                    flex: 4,
-                    child: Text(
-                      'Nama Lengkap Siswa',
-                      style: GoogleFonts.poppins(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: _textMuted,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 1,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        'Status',
-                        style: GoogleFonts.poppins(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: _textMuted,
-                        ),
-                      ),
-                    ),
-                  ),
+                  const SizedBox(width: 24),
                 ],
               ),
             ),
@@ -811,53 +912,56 @@ class _ClassDetailPageState extends State<ClassDetailPage> {
               ),
               itemBuilder: (context, idx) {
                 final m = _item.members[idx];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 22,
-                    vertical: 14,
-                  ),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 48,
-                        child: Text(
-                          '${idx + 1}',
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            color: _textMuted,
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => _openStudentDetail(m),
+                    hoverColor: const Color(0xFFF8FAFC),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 14,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 4,
+                            child: Text(
+                              m.name,
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: _textDark,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Text(
-                          m.nisn,
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            color: _textDark,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                          Expanded(
+                            flex: 3,
+                            child: Text(
+                              m.nisn,
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                color: _textMuted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 4,
-                        child: Text(
-                          m.name,
-                          style: GoogleFonts.poppins(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: _textDark,
+                          const SizedBox(
+                            width: 24,
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: _textMuted,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                      Expanded(
-                        flex: 1,
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: MasterDataStatusBadge(isActive: m.isActive),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 );
               },

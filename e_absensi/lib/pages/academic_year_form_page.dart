@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/academic_year_service.dart';
 import '../widgets/app_sidebar.dart';
 import '../widgets/master_data_top_bar.dart';
+import 'access_denied_page.dart';
 
 /// Halaman Tambah & Edit Tahun Ajaran (Epic 3 - F3.5)
 /// -> `POST /academic-years` (Admin only) & `PATCH /academic-years/{id}` (Admin/Waka Kurikulum)
@@ -337,11 +338,28 @@ class _AcademicYearFormPageState extends State<AcademicYearFormPage> {
 
   @override
   Widget build(BuildContext context) {
-    final breadcrumbTitle =
-        _isEditMode ? 'Edit Tahun Ajaran' : 'Form Tahun Ajaran';
+    final bool canOpenPage = widget.currentRole.canViewAcademicYear &&
+        (_isEditMode || widget.currentRole.canCreateOrDeleteAcademicYear);
+    if (!canOpenPage) {
+      return AccessDeniedPage(
+        customMessage: _isEditMode
+            ? 'Role "${widget.currentRole.badgeLabel}" tidak memiliki izin untuk mengakses Data Master Tahun Ajaran (403 Forbidden).'
+            : 'Role "${widget.currentRole.badgeLabel}" tidak memiliki izin untuk menambah Tahun Ajaran (403 Forbidden).',
+        onBackToDashboard: () {
+          if (Navigator.canPop(context)) {
+            Navigator.of(context).pop();
+          }
+        },
+      );
+    }
+
+    final editName = _currentYear?.name.trim() ?? '';
     final pageHeading = _isEditMode
-        ? 'Edit Tahun Ajaran'
-        : 'Form Tahun Ajaran (Setup Awal & Pemulihan)';
+        ? (editName.isEmpty
+              ? 'Ubah Tahun Ajaran'
+              : 'Ubah Tahun Ajaran — $editName')
+        : 'Tambah Tahun Ajaran';
+    final breadcrumbTitle = pageHeading;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -464,12 +482,6 @@ class _AcademicYearFormPageState extends State<AcademicYearFormPage> {
   }
 
   Widget _buildFormContent(bool isCompact) {
-    final activeOtherName =
-        widget.currentActiveYearName != null &&
-                widget.currentActiveYearName != _currentYear?.name
-            ? widget.currentActiveYearName
-            : null;
-
     final showE2Warning = !_isEditMode && widget.currentActiveYearName != null;
 
     return Column(
@@ -591,9 +603,11 @@ class _AcademicYearFormPageState extends State<AcademicYearFormPage> {
                   controller: _nameController,
                   enabled: !_isSaving,
                   onChanged: (val) {
-                    if (_nameError != null && val.trim().isNotEmpty) {
-                      setState(() => _nameError = null);
-                    }
+                    setState(() {
+                      _nameError = val.trim().isEmpty
+                          ? 'Nama tahun ajaran wajib diisi'
+                          : null;
+                    });
                   },
                   style: GoogleFonts.poppins(
                     fontSize: 13,
@@ -681,13 +695,17 @@ class _AcademicYearFormPageState extends State<AcademicYearFormPage> {
         ),
         const SizedBox(height: 18),
 
-        // Baris 2: Tanggal Mulai * | Tanggal Selesai (opsional)
+        // Baris 2: Tanggal Mulai (opsional) | Tanggal Selesai (opsional)
         _buildResponsiveTwoColumns(
           isCompact: isCompact,
           left: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildFieldLabel('Tanggal Mulai', required: true),
+              _buildFieldLabel(
+                'Tanggal Mulai',
+                required: false,
+                optionalSuffix: true,
+              ),
               const SizedBox(height: 8),
               _buildDatePickerBox(
                 valueText: formatDateSlash(_startDate),
@@ -699,7 +717,11 @@ class _AcademicYearFormPageState extends State<AcademicYearFormPage> {
           right: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildFieldLabel('Tanggal Selesai', required: false),
+              _buildFieldLabel(
+                'Tanggal Selesai',
+                required: false,
+                optionalSuffix: true,
+              ),
               const SizedBox(height: 8),
               _buildDatePickerBox(
                 valueText: _endDate != null
@@ -724,7 +746,7 @@ class _AcademicYearFormPageState extends State<AcademicYearFormPage> {
         ),
         const SizedBox(height: 20),
 
-        // Kotak Kuning "Jadikan Tahun Ajaran Aktif" (sesuai Figma F3.5)
+        // Toggle "Status Aktif" + kotak peringatan kuning saat diaktifkan
         InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap:
@@ -733,9 +755,9 @@ class _AcademicYearFormPageState extends State<AcademicYearFormPage> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: BoxDecoration(
-              color: _warnBg,
+              color: const Color(0xFFF8FAFC),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _warnBorder),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
             ),
             child: Row(
               children: [
@@ -744,46 +766,71 @@ class _AcademicYearFormPageState extends State<AcademicYearFormPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Jadikan Tahun Ajaran Aktif',
+                        'Status Aktif',
                         style: GoogleFonts.poppins(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
-                          color: _warnText,
+                          color: _textDark,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        activeOtherName != null
-                            ? 'Tahun ajaran $activeOtherName sudah aktif. Jika mengaktifkan tahun ajaran ini, tahun ajaran sebelumnya otomatis dinonaktifkan.'
-                            : 'Hanya satu tahun ajaran yang boleh aktif pada satu waktu. Mengaktifkan tahun ajaran ini otomatis menonaktifkan tahun ajaran lainnya.',
+                        'Aktifkan untuk menjadikan tahun ajaran ini berjalan.',
                         style: GoogleFonts.poppins(
                           fontSize: 11.5,
-                          color: _warnText,
-                          height: 1.4,
+                          color: _textMuted,
                         ),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 12),
-                SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: Checkbox(
-                    value: _isActive,
-                    activeColor: _primaryBlueBtn,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    onChanged: _isSaving
-                        ? null
-                        : (val) => setState(() => _isActive = val ?? false),
-                  ),
+                Switch.adaptive(
+                  value: _isActive,
+                  activeTrackColor: _primaryBlueBtn,
+                  activeThumbColor: Colors.white,
+                  onChanged: _isSaving
+                      ? null
+                      : (val) => setState(() => _isActive = val),
                 ),
               ],
             ),
           ),
         ),
+        if (_isActive) ...[
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: _warnBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: _warnBorder),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  size: 18,
+                  color: _warnText,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Mengaktifkan tahun ajaran ini akan otomatis menonaktifkan tahun ajaran yang sedang aktif.',
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: _warnText,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
 
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 20),
@@ -948,7 +995,11 @@ class _AcademicYearFormPageState extends State<AcademicYearFormPage> {
     );
   }
 
-  Widget _buildFieldLabel(String label, {required bool required}) {
+  Widget _buildFieldLabel(
+    String label, {
+    required bool required,
+    bool optionalSuffix = false,
+  }) {
     return Text.rich(
       TextSpan(
         text: label,
@@ -957,14 +1008,22 @@ class _AcademicYearFormPageState extends State<AcademicYearFormPage> {
           fontWeight: FontWeight.w600,
           color: _textDark,
         ),
-        children: required
-            ? const [
-                TextSpan(
-                  text: ' *',
-                  style: TextStyle(color: _dangerRed),
-                ),
-              ]
-            : null,
+        children: [
+          if (required)
+            const TextSpan(
+              text: ' *',
+              style: TextStyle(color: _dangerRed),
+            ),
+          if (optionalSuffix)
+            TextSpan(
+              text: ' (opsional)',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+                color: _textMuted,
+              ),
+            ),
+        ],
       ),
     );
   }

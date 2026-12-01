@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../services/subject_service.dart';
 import '../widgets/app_sidebar.dart';
+import '../widgets/entity_confirm_dialog.dart';
 import '../widgets/master_data_navigator.dart';
 import '../widgets/master_data_top_bar.dart';
 import 'access_denied_page.dart';
@@ -247,178 +248,106 @@ class _SubjectDataPageState extends State<SubjectDataPage>
     }
   }
 
+  EntityConfirmFailure _mapSubjectConfirmError(Object error) {
+    if (error is SubjectApiException) {
+      if (error.isSubjectInUse) {
+        return EntityConfirmFailure(
+          EntityConfirmErrorKind.inUse,
+          error.message,
+        );
+      }
+      if (error.isStaleData || error.statusCode == 404) {
+        return const EntityConfirmFailure(
+          EntityConfirmErrorKind.staleOrNotFound,
+          'Data ini sudah berubah, muat ulang halaman',
+        );
+      }
+      return EntityConfirmFailure(
+        EntityConfirmErrorKind.generic,
+        error.message,
+      );
+    }
+    return EntityConfirmFailure(
+      EntityConfirmErrorKind.generic,
+      error.toString(),
+    );
+  }
+
   Future<void> _confirmToggleStatus(SubjectItem item) async {
     if (!_canManage) return;
     final nextActive = !item.isActive;
-    final actionVerb = nextActive ? 'Aktifkan' : 'Nonaktifkan';
 
-    final confirmed = await showDialog<bool>(
+    final outcome = await EntityConfirmDialog.show<SubjectItem>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text(
-          '$actionVerb Mata Pelajaran?',
-          style: GoogleFonts.poppins(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: _textDark,
-          ),
-        ),
-        content: Text(
-          nextActive
-              ? 'Mata pelajaran "${item.code} — ${item.name}" akan diaktifkan kembali dan muncul pada pilihan mata pelajaran aktif.'
-              : 'Mata pelajaran "${item.code} — ${item.name}" akan dinonaktifkan. Mata pelajaran nonaktif tidak muncul pada pilihan aktif, tetapi riwayat jadwal dan jurnal tetap tersimpan.',
-          style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
-              'Batal',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: _textMuted,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: nextActive ? _successGreen : _dangerRed,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: Text(
-              'Ya, $actionVerb',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await widget.apiService.setSubjectActive(
+      kind: EntityKind.mataPelajaran,
+      actionType: nextActive
+          ? EntityActionType.activate
+          : EntityActionType.deactivate,
+      itemName: '${item.code} — ${item.name}',
+      isCurrentlyActive: item.isActive,
+      mapError: _mapSubjectConfirmError,
+      onConfirm: () => widget.apiService.setSubjectActive(
         id: item.id,
         isActive: nextActive,
         updatedAt: item.updatedAt,
         actorRole: _activeRole,
-      );
-      if (!mounted) return;
-      _fetchSubjects();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Status "${item.code}" diubah menjadi ${nextActive ? "Aktif" : "Nonaktif"} (SUBJECT_UPDATED tercatat).',
-            style: GoogleFonts.poppins(fontSize: 12.5),
-          ),
-          behavior: SnackBarBehavior.floating,
+      ),
+    );
+
+    if (outcome == null || !mounted) return;
+    _fetchSubjects();
+    if (outcome.reloadRequired) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Status "${item.code}" diubah menjadi ${nextActive ? "Aktif" : "Nonaktif"} (SUBJECT_UPDATED tercatat).',
+          style: GoogleFonts.poppins(fontSize: 12.5),
         ),
-      );
-    } on SubjectApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message, style: GoogleFonts.poppins(fontSize: 12.5)),
-          backgroundColor: _dangerRed,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      if (e.isStaleData) _fetchSubjects();
-    }
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   Future<void> _confirmDeleteSubject(SubjectItem item) async {
     if (!_canManage || !item.canBeDeletedPermanently) return;
 
-    final confirmed = await showDialog<bool>(
+    final outcome = await EntityConfirmDialog.show<SubjectItem?>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text(
-          'Hapus Permanen Mata Pelajaran?',
-          style: GoogleFonts.poppins(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: _textDark,
-          ),
-        ),
-        content: Text(
-          'Mata pelajaran "${item.code} — ${item.name}" belum digunakan oleh Data Guru, jadwal, atau jurnal. Data ini akan dihapus secara permanen dan tidak dapat dikembalikan.',
-          style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
-              'Batal',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: _textMuted,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _dangerRed,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: Text(
-              'Ya, Hapus Permanen',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
+      kind: EntityKind.mataPelajaran,
+      actionType: EntityActionType.delete,
+      itemName: '${item.code} — ${item.name}',
+      isCurrentlyActive: item.isActive,
+      mapError: _mapSubjectConfirmError,
+      onConfirm: () async {
+        await widget.apiService.deleteSubject(
+          id: item.id,
+          updatedAt: item.updatedAt,
+          actorRole: _activeRole,
+        );
+        return null;
+      },
+      onDeactivateInstead: () => widget.apiService.setSubjectActive(
+        id: item.id,
+        isActive: false,
+        updatedAt: item.updatedAt,
+        actorRole: _activeRole,
       ),
     );
 
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await widget.apiService.deleteSubject(
-        id: item.id,
-        actorRole: _activeRole,
-      );
-      if (!mounted) return;
-      _fetchSubjects();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Mata pelajaran "${item.code} — ${item.name}" berhasil dihapus permanen (SUBJECT_DELETED tercatat).',
-            style: GoogleFonts.poppins(fontSize: 12.5),
-          ),
-          behavior: SnackBarBehavior.floating,
+    if (outcome == null || !mounted) return;
+    _fetchSubjects();
+    if (outcome.reloadRequired) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          outcome.deactivatedInstead
+              ? 'Status "${item.code}" diubah menjadi Nonaktif (SUBJECT_UPDATED tercatat).'
+              : 'Mata pelajaran "${item.code} — ${item.name}" berhasil dihapus permanen (SUBJECT_DELETED tercatat).',
+          style: GoogleFonts.poppins(fontSize: 12.5),
         ),
-      );
-    } on SubjectApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message, style: GoogleFonts.poppins(fontSize: 12.5)),
-          backgroundColor: _dangerRed,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      _fetchSubjects();
-    }
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   void _handleSidebarMenu(String menu) {
@@ -726,7 +655,7 @@ class _SubjectDataPageState extends State<SubjectDataPage>
         decoration: InputDecoration(
           isCollapsed: true,
           contentPadding: const EdgeInsets.only(right: 12),
-          hintText: 'Cari kode (mis. MTK-107) atau nama mata pelajaran...',
+          hintText: 'Cari kode atau nama mata pelajaran...',
           hintStyle: GoogleFonts.poppins(fontSize: 12.5, color: _textSubtle),
           prefixIcon: const Icon(
             Icons.search_rounded,
@@ -995,11 +924,11 @@ class _SubjectDataPageState extends State<SubjectDataPage>
             children: [
               Expanded(
                 flex: 2,
-                child: _buildHeaderCell('Kode Mata Pelajaran'),
+                child: _buildHeaderCell('Kode'),
               ),
               Expanded(
                 flex: 5,
-                child: _buildHeaderCell('Nama Mata Pelajaran'),
+                child: _buildHeaderCell('Nama'),
               ),
               Expanded(
                 flex: 2,

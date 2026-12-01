@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../services/academic_year_service.dart';
 import '../widgets/app_sidebar.dart';
+import '../widgets/entity_confirm_dialog.dart';
 import '../widgets/master_data_navigator.dart';
 import '../widgets/master_data_top_bar.dart';
 import 'access_denied_page.dart';
@@ -49,7 +50,6 @@ class _AcademicYearDataPageState extends State<AcademicYearDataPage>
   static const Color _textMuted = Color(0xFF6B7280);
   static const Color _textSubtle = Color(0xFF9CA3AF);
   static const Color _primaryBlue = Color(0xFF1D5CE5);
-  static const Color _ctaDarkBg = Color(0xFF221C38);
   static const Color _dangerRed = Color(0xFFDC2626);
   static const Color _tableHeaderBg = Color(0xFFF3F4F6);
 
@@ -224,88 +224,73 @@ class _AcademicYearDataPageState extends State<AcademicYearDataPage>
     }
   }
 
-  Future<void> _confirmDeleteAcademicYear(AcademicYearItem item) async {
-    if (!_canCreateOrDelete || !item.canBeDeletedPermanently) return;
+  EntityConfirmFailure _mapDeleteAcademicYearError(Object error) {
+    if (error is AcademicYearApiException) {
+      if (error.isInUse) {
+        return EntityConfirmFailure(
+          EntityConfirmErrorKind.inUse,
+          error.message,
+        );
+      }
+      if (error.isStaleData || error.statusCode == 404) {
+        return const EntityConfirmFailure(
+          EntityConfirmErrorKind.staleOrNotFound,
+          'Data ini sudah berubah, muat ulang halaman',
+        );
+      }
+      return EntityConfirmFailure(
+        EntityConfirmErrorKind.generic,
+        error.message,
+      );
+    }
+    return EntityConfirmFailure(
+      EntityConfirmErrorKind.generic,
+      error.toString(),
+    );
+  }
 
-    final confirmed = await showDialog<bool>(
+  Future<void> _confirmDeleteAcademicYear(AcademicYearItem item) async {
+    if (!_canCreateOrDelete) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AccessDeniedPage(
+            customMessage:
+                'Role "${_activeRole.badgeLabel}" tidak memiliki izin untuk menghapus Tahun Ajaran (403 Forbidden).',
+            onBackToDashboard: () => Navigator.of(context).pop(),
+          ),
+        ),
+      );
+      return;
+    }
+    if (!item.canBeDeletedPermanently) return;
+
+    final outcome = await EntityConfirmDialog.show<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text(
-          'Hapus Tahun Ajaran?',
-          style: GoogleFonts.poppins(
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-            color: _textDark,
-          ),
-        ),
-        content: Text(
-          'Tahun ajaran "${item.name}" belum memiliki kelas, jadwal, atau riwayat terkait. Hapus permanen baris ini?',
-          style: GoogleFonts.poppins(fontSize: 13, color: _textMuted),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
-              'Batal',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: _textMuted,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: _dangerRed,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: Text(
-              'Ya, Hapus',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
+      kind: EntityKind.tahunAjaran,
+      actionType: EntityActionType.delete,
+      itemName: item.name,
+      isCurrentlyActive: item.isActive,
+      mapError: _mapDeleteAcademicYearError,
+      onConfirm: () => widget.apiService.deleteAcademicYear(
+        id: item.id,
+        updatedAt: item.updatedAt,
+        actorRole: _activeRole,
       ),
     );
 
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await widget.apiService.deleteAcademicYear(
-        id: item.id,
-        actorRole: _activeRole,
-      );
-      if (!mounted) return;
-      _fetchAcademicYears();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Tahun ajaran "${item.name}" berhasil dihapus permanen (ACADEMIC_YEAR_DELETED tercatat).',
-            style: GoogleFonts.poppins(fontSize: 12.5),
-          ),
-          behavior: SnackBarBehavior.floating,
+    if (outcome == null || !mounted) return;
+    _fetchAcademicYears();
+    if (outcome.reloadRequired) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Tahun ajaran "${item.name}" berhasil dihapus permanen (ACADEMIC_YEAR_DELETED tercatat).',
+          style: GoogleFonts.poppins(fontSize: 12.5),
         ),
-      );
-    } on AcademicYearApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message, style: GoogleFonts.poppins(fontSize: 12.5)),
-          backgroundColor: _dangerRed,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      _fetchAcademicYears();
-    }
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   void _handleSidebarMenu(String menu) {
@@ -386,8 +371,11 @@ class _AcademicYearDataPageState extends State<AcademicYearDataPage>
                               const SizedBox(height: 16),
                             ],
 
-                            _buildOperationalNoteBanner(),
-                            const SizedBox(height: 18),
+                            if (_activeRole ==
+                                AcademicYearUserRole.wakaKurikulum) ...[
+                              _buildOperationalNoteBanner(),
+                              const SizedBox(height: 18),
+                            ],
 
                             _buildTableCard(isCompact),
                             const SizedBox(height: 32),
@@ -426,27 +414,39 @@ class _AcademicYearDataPageState extends State<AcademicYearDataPage>
       ],
     );
 
-    // PRD F3.5: tombol Tambah Tahun Ajaran hanya tampil untuk Admin
-    final addButton = ElevatedButton.icon(
-      onPressed: _openCreateAcademicYear,
-      icon: const Icon(Icons.add_rounded, size: 18, color: Colors.white),
-      label: Text(
-        'Tambah Tahun Ajaran (Setup Awal)',
-        style: GoogleFonts.poppins(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: Colors.white,
+    // PRD F3.5: tombol Tambah Tahun Ajaran hanya tampil untuk Admin dengan warna netral/outline
+    final addActionGroup = Column(
+      crossAxisAlignment:
+          isWide ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        OutlinedButton.icon(
+          onPressed: _openCreateAcademicYear,
+          icon: const Icon(Icons.add_rounded, size: 18, color: _textDark),
+          label: Text(
+            'Tambah Tahun Ajaran',
+            style: GoogleFonts.poppins(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: _textDark,
+            ),
+          ),
+          style: OutlinedButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: _textDark,
+            side: const BorderSide(color: Color(0xFFD1D5DB)),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
         ),
-      ),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: _ctaDarkBg,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+        const SizedBox(height: 6),
+        Text(
+          'Gunakan hanya untuk setup awal sistem atau pemulihan data',
+          textAlign: isWide ? TextAlign.right : TextAlign.left,
+          style: GoogleFonts.poppins(fontSize: 11.5, color: _textMuted),
         ),
-      ),
+      ],
     );
 
     if (isWide) {
@@ -457,7 +457,7 @@ class _AcademicYearDataPageState extends State<AcademicYearDataPage>
           Expanded(child: titleColumn),
           if (_canCreateOrDelete) ...[
             const SizedBox(width: 16),
-            addButton,
+            addActionGroup,
           ],
         ],
       );
@@ -469,7 +469,7 @@ class _AcademicYearDataPageState extends State<AcademicYearDataPage>
         titleColumn,
         if (_canCreateOrDelete) ...[
           const SizedBox(height: 12),
-          addButton,
+          addActionGroup,
         ],
       ],
     );
@@ -589,7 +589,7 @@ class _AcademicYearDataPageState extends State<AcademicYearDataPage>
     );
   }
 
-  /// Banner info biru persis sesuai desain Figma F3.5 & PRD.
+  /// Kotak info biru muda khusus untuk Waka Kurikulum.
   Widget _buildOperationalNoteBanner() {
     return Container(
       width: double.infinity,
@@ -612,31 +612,12 @@ class _AcademicYearDataPageState extends State<AcademicYearDataPage>
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text.rich(
-              TextSpan(
-                style: GoogleFonts.poppins(
-                  fontSize: 12.5,
-                  color: const Color(0xFF1E3A8A),
-                  height: 1.45,
-                ),
-                children: const [
-                  TextSpan(
-                    text: 'Catatan Operasional: ',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  TextSpan(
-                    text:
-                        'Pembuatan tahun ajaran baru dalam operasional normal dilakukan melalui proses otomatis ',
-                  ),
-                  TextSpan(
-                    text: 'Epic 10',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  TextSpan(
-                    text:
-                        '. Tombol Tambah Tahun Ajaran pada F3.5 digunakan khusus untuk setup awal sistem dan pemulihan data terbatas.',
-                  ),
-                ],
+            child: Text(
+              'Pembuatan tahun ajaran baru dan kenaikan kelas dilakukan lewat tombol Next Semester/Naik Kelas',
+              style: GoogleFonts.poppins(
+                fontSize: 12.5,
+                color: const Color(0xFF1E3A8A),
+                height: 1.45,
               ),
             ),
           ),
@@ -689,10 +670,12 @@ class _AcademicYearDataPageState extends State<AcademicYearDataPage>
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
           child: Row(
             children: [
-              Expanded(flex: 2, child: _buildHeaderCell('Nama Tahun Ajaran')),
+              Expanded(flex: 2, child: _buildHeaderCell('Nama')),
               Expanded(flex: 2, child: _buildHeaderCell('Semester Aktif')),
-              Expanded(flex: 2, child: _buildHeaderCell('Tanggal Mulai')),
-              Expanded(flex: 2, child: _buildHeaderCell('Tanggal Selesai')),
+              Expanded(
+                flex: 3,
+                child: _buildHeaderCell('Tanggal Mulai–Selesai'),
+              ),
               Expanded(flex: 2, child: _buildHeaderCell('Status')),
               Expanded(
                 flex: 3,
@@ -763,31 +746,18 @@ class _AcademicYearDataPageState extends State<AcademicYearDataPage>
             ),
           ),
 
-          // Tanggal Mulai
+          // Tanggal Mulai–Selesai
           Expanded(
-            flex: 2,
+            flex: 3,
             child: Padding(
               padding: const EdgeInsets.only(right: 10),
               child: Text(
-                formatIndonesianDate(item.startDate),
+                item.endDate != null
+                    ? '${formatIndonesianDate(item.startDate)} – ${formatIndonesianDate(item.endDate!)}'
+                    : '${formatIndonesianDate(item.startDate)} – —',
                 style: GoogleFonts.poppins(
                   fontSize: 12.5,
                   color: _textDark,
-                ),
-              ),
-            ),
-          ),
-
-          // Tanggal Selesai
-          Expanded(
-            flex: 2,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: Text(
-                item.endDate != null ? formatIndonesianDate(item.endDate!) : '—',
-                style: GoogleFonts.poppins(
-                  fontSize: 12.5,
-                  color: item.endDate != null ? _textDark : _textSubtle,
                 ),
               ),
             ),
@@ -1033,20 +1003,21 @@ class _AcademicYearDataPageState extends State<AcademicYearDataPage>
             ),
             if (_canCreateOrDelete) ...[
               const SizedBox(height: 14),
-              ElevatedButton.icon(
+              OutlinedButton.icon(
                 onPressed: _openCreateAcademicYear,
-                icon: const Icon(Icons.add_rounded, size: 17),
+                icon: const Icon(Icons.add_rounded, size: 17, color: _textDark),
                 label: Text(
-                  'Setup Tahun Ajaran Pertama',
+                  'Tambah Tahun Ajaran',
                   style: GoogleFonts.poppins(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
+                    color: _textDark,
                   ),
                 ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _primaryBlue,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: _textDark,
+                  side: const BorderSide(color: Color(0xFFD1D5DB)),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),

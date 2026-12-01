@@ -261,7 +261,7 @@ abstract class StudentApiService {
   /// `GET /students`
   Future<({List<StudentItem> items, int total, int totalPages})> getStudents({
     int page = 1,
-    int limit = 8,
+    int limit = 20,
     String search = '',
     int? classId,
     bool? isActive,

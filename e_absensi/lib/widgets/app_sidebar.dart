@@ -100,13 +100,16 @@ class _AppSidebarState extends State<AppSidebar> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  'E- Absensi',
-                  style: GoogleFonts.poppins(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                    letterSpacing: 0.2,
+                Flexible(
+                  child: Text(
+                    'E- Absensi',
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                      letterSpacing: 0.2,
+                    ),
                   ),
                 ),
               ],
@@ -243,12 +246,15 @@ class _AppSidebarState extends State<AppSidebar> {
                         color: Color(0xFFD89EB3),
                       ),
                       const SizedBox(width: 12),
-                      Text(
-                        'Keluar Sistem',
-                        style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w400,
-                          color: const Color(0xFFD89EB3),
+                      Flexible(
+                        child: Text(
+                          'Keluar Sistem',
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w400,
+                            color: const Color(0xFFD89EB3),
+                          ),
                         ),
                       ),
                     ],
@@ -389,4 +395,49 @@ class AppSidebarDrawer extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Scope penanda bahwa halaman sedang dibungkus oleh sidebar terpadu
+/// (misalnya pada runner Epic 1 / Epic 2) sehingga sidebar bawaan halaman
+/// disembunyikan agar tidak tampil ganda.
+class EmbeddedSidebarScope extends InheritedWidget {
+  final bool hideInnerSidebar;
+  final bool outerSidebarVisible;
+  final VoidCallback? onOpenDrawer;
+
+  const EmbeddedSidebarScope({
+    super.key,
+    this.hideInnerSidebar = true,
+    this.outerSidebarVisible = false,
+    this.onOpenDrawer,
+    required super.child,
+  });
+
+  static EmbeddedSidebarScope? maybeOf(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<EmbeddedSidebarScope>();
+  }
+
+  static bool isEmbedded(BuildContext context) =>
+      maybeOf(context)?.hideInnerSidebar ?? false;
+
+  static bool shouldShowMenuButton(BuildContext context, bool innerIsWide) {
+    final scope = maybeOf(context);
+    if (scope == null) return !innerIsWide;
+    return !scope.outerSidebarVisible && scope.onOpenDrawer != null;
+  }
+
+  static void openDrawer(BuildContext context) {
+    final scope = maybeOf(context);
+    if (scope?.onOpenDrawer != null) {
+      scope!.onOpenDrawer!();
+      return;
+    }
+    Scaffold.of(context).openDrawer();
+  }
+
+  @override
+  bool updateShouldNotify(EmbeddedSidebarScope oldWidget) =>
+      hideInnerSidebar != oldWidget.hideInnerSidebar ||
+      outerSidebarVisible != oldWidget.outerSidebarVisible ||
+      onOpenDrawer != oldWidget.onOpenDrawer;
 }

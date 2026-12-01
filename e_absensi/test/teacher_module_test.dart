@@ -89,13 +89,13 @@ void main() {
             .having((e) => e.message, 'message', 'Pilih akun guru terlebih dahulu')),
       );
 
-      // 2. Empty NIP on create -> 422 (PRD v1.1)
-      expect(
-        () => service.createTeacher(userId: 301, nip: '   ', subjectIds: [1]),
-        throwsA(isA<TeacherApiException>()
-            .having((e) => e.statusCode, 'statusCode', 422)
-            .having((e) => e.message, 'message', 'NIP wajib diisi')),
+      // 2. Empty NIP on create is allowed (NIP opsional)
+      final createdEmptyNip = await service.createTeacher(
+        userId: 302,
+        nip: '   ',
+        subjectIds: [1],
       );
+      expect(createdEmptyNip.nip, '');
 
       // 3. Account without guru_mapel role -> 422
       expect(
@@ -138,25 +138,21 @@ void main() {
             .having((e) => e.code, 'code', 'TEACHER_NOT_FOUND')),
       );
 
-      // 8. Empty NIP on update -> 422 (PRD v1.1)
+      // 8. Empty NIP on update is allowed (NIP opsional)
       final t1 = await service.getTeacherById(1);
-      expect(
-        () => service.updateTeacher(
-          id: 1,
-          nip: '',
-          subjectIds: [1],
-          updatedAt: t1.updatedAt,
-        ),
-        throwsA(isA<TeacherApiException>()
-            .having((e) => e.statusCode, 'statusCode', 422)
-            .having((e) => e.message, 'message', 'NIP wajib diisi')),
+      final updatedEmptyNip = await service.updateTeacher(
+        id: 1,
+        nip: '',
+        subjectIds: [1],
+        updatedAt: t1.updatedAt,
       );
+      expect(updatedEmptyNip.nip, '');
 
       // 9. Stale data optimistic locking -> 409 STALE_DATA
       expect(
         () => service.updateTeacher(
           id: 1,
-          nip: t1.nip,
+          nip: updatedEmptyNip.nip,
           subjectIds: [1],
           updatedAt: '2020-01-01T00:00:00Z',
         ),
@@ -259,17 +255,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(TeacherFormPage), findsOneWidget);
 
-      // Validasi NIP wajib & minimal 1 mapel
+      // Validasi Pilih Akun Guru & minimal 1 mapel (NIP opsional)
       await tester.ensureVisible(find.text('Simpan'));
       await tester.tap(find.text('Simpan'));
       await tester.pump();
-      expect(find.text('NIP wajib diisi'), findsOneWidget);
+      expect(find.text('Pilih akun guru terlebih dahulu'), findsOneWidget);
       expect(find.text('Pilih minimal 1 mata pelajaran'), findsOneWidget);
 
-      // Isi NIP & pilih mapel, lalu simpan akun ke-1 (Rizki Pratama)
+      // Pilih akun guru pertama (Rizki Pratama), isi NIP, pilih mapel via dropdown checkbox, lalu simpan
+      final accountDropdown = find.byType(DropdownButton<int>);
+      await tester.ensureVisible(accountDropdown);
+      await tester.tap(accountDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rizki Pratama, S.Pd').last);
+      await tester.pumpAndSettle();
+
       await tester.enterText(find.byType(TextField).first, '199005142019031004');
-      await tester.tap(find.text('MTK-101 · Matematika Wajib'));
-      await tester.pump();
+      final subjectDropdown = find.text('Pilih mata pelajaran...');
+      await tester.ensureVisible(subjectDropdown);
+      await tester.tap(subjectDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('MTK-101 · Matematika Wajib').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Selesai'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Simpan'));
       await tester.tap(find.text('Simpan'));
       await tester.pumpAndSettle();
@@ -277,7 +286,7 @@ void main() {
       expect(find.byType(TeacherDataPage), findsOneWidget);
       expect(find.text('Rizki Pratama, S.Pd'), findsOneWidget);
 
-      // Tambahkan akun ke-2 lewat service agar daftar akun tersedia habis -> cek kotak info PRD
+      // Tambahkan akun ke-2 lewat service agar daftar akun tersedia habis -> kotak info menggantikan form
       await service.createTeacher(
         userId: 302,
         nip: 'GTT-20260022',
@@ -291,6 +300,7 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('Simpan'), findsNothing);
       await tester.tap(find.text('Kembali ke Daftar Guru'));
       await tester.pumpAndSettle();
 
@@ -303,11 +313,12 @@ void main() {
       expect(find.text('Kebijakan Profil Guru'), findsOneWidget);
       expect(find.text('Hapus'), findsNothing);
 
-      // 3. Klik Edit Data Guru -> cek mode Edit (Akun Read-Only) & 409 STALE_DATA
+      // 3. Klik Edit Data Guru -> cek mode Ubah (Nama Read-Only) & 409 STALE_DATA
       await tester.tap(find.text('Edit Data Guru'));
       await tester.pumpAndSettle();
       expect(find.byType(TeacherFormPage), findsOneWidget);
-      expect(find.text('Akun Guru Terdaftar (Read-Only)'), findsOneWidget);
+      expect(find.text('Ubah Data Guru — Dra. Ratna Dewi, M.Pd'), findsOneWidget);
+      expect(find.text('Diubah lewat Manajemen Akun'), findsOneWidget);
 
       // Simulasikan perubahan pihak lain -> klik Simpan -> 409 STALE_DATA banner + tombol Muat Ulang
       service.bumpUpdatedAtForTesting(1);
