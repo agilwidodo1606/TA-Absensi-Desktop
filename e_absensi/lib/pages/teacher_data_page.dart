@@ -34,7 +34,7 @@ class TeacherDataPage extends StatefulWidget {
   const TeacherDataPage({
     super.key,
     required this.apiService,
-    required this.subjectOptions,
+    this.subjectOptions = const [],
     this.currentRole = TeacherUserRole.admin,
     this.currentUserName = 'Budi Santoso, S.Kom',
     this.enableRoleSwitcher = false,
@@ -62,6 +62,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
 
   TeacherUserRole _activeRole = TeacherUserRole.admin;
   List<TeacherItem> _teachers = [];
+  List<SubjectOptionItem> _subjectOptions = [];
   int _total = 0;
   int _totalPages = 1;
   int _page = 1;
@@ -77,11 +78,22 @@ class _TeacherDataPageState extends State<TeacherDataPage>
   void initState() {
     super.initState();
     _activeRole = widget.currentRole;
+    _subjectOptions = List<SubjectOptionItem>.from(widget.subjectOptions);
     _shimmerController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1100),
     );
+    _loadSubjectOptions();
     _fetchTeachers();
+  }
+
+  Future<void> _loadSubjectOptions() async {
+    try {
+      final live = await widget.apiService.getSubjectOptions();
+      if (mounted && live.isNotEmpty) {
+        setState(() => _subjectOptions = live);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -638,7 +650,7 @@ class _TeacherDataPageState extends State<TeacherDataPage>
 
   Widget _buildFilterCard(bool isCompact) {
     final activeSubjects =
-        widget.subjectOptions.where((s) => s.isActive).toList();
+        _subjectOptions.where((s) => s.isActive).toList();
 
     final searchField = Container(
       width: double.infinity,

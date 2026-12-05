@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../services/auth_service.dart';
+import '../services/user_management_service.dart';
 import '../widgets/app_sidebar.dart';
 
 void main() {
@@ -27,6 +29,7 @@ class _StandaloneManageRoleApp extends StatelessWidget {
 
 /// Data akun yang akan dikelola rolenya
 class ManageRoleData {
+  final int? userId;
   final String nama;
   final String email;
   final List<String> currentRoles; // Role staf yang dapat diubah
@@ -36,6 +39,7 @@ class ManageRoleData {
   final bool hasActiveTeachingAssignment; // True jika guru masih punya jadwal/penugasan aktif
 
   const ManageRoleData({
+    this.userId,
     required this.nama,
     required this.email,
     required this.currentRoles,
@@ -101,6 +105,7 @@ class _ManageRolePageState extends State<ManageRolePage> {
   // State Error
   String? _roleError;
   String? _teachingAssignmentBannerError;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -215,7 +220,9 @@ class _ManageRolePageState extends State<ManageRolePage> {
     );
   }
 
-  void _saveRoles() {
+  Future<void> _saveRoles() async {
+    if (_isSaving) return;
+
     // 1. Validasi minimal 1 role
     final totalRoles = _selectedRoles.length + widget.data.lockedRoles.length;
     if (totalRoles == 0) {
@@ -225,7 +232,61 @@ class _ManageRolePageState extends State<ManageRolePage> {
       return;
     }
 
-    // 2. Validasi Guru Mapel masih punya penugasan aktif saat dicabut
+    final canCallBackend = widget.data.userId != null &&
+        AuthService.accessToken != null &&
+        AuthService.accessToken!.isNotEmpty;
+
+    if (canCallBackend) {
+      setState(() {
+        _isSaving = true;
+        _roleError = null;
+        _teachingAssignmentBannerError = null;
+      });
+      try {
+        final updated = await UserManagementService.shared.replaceUserRoles(
+          id: widget.data.userId!,
+          roles: _selectedRoles.toList(),
+        );
+        if (!mounted) return;
+        setState(() => _isSaving = false);
+
+        final updatedRoles = updated.roles
+            .map((r) => UserManagementService.backendRoleToUiLabel(r.name, r.label))
+            .toList();
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Role akun "${widget.data.nama}" berhasil diperbarui!',
+              style: GoogleFonts.poppins(fontSize: 13),
+            ),
+            backgroundColor: successGreen,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+
+        if (Navigator.canPop(context)) {
+          Navigator.pop(context, updatedRoles);
+        }
+        return;
+      } on UserAdminApiException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _isSaving = false;
+          _teachingAssignmentBannerError = e.message;
+        });
+        return;
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _isSaving = false;
+          _teachingAssignmentBannerError = 'Gagal memperbarui role: $e';
+        });
+        return;
+      }
+    }
+
+    // 2. Validasi offline: Guru Mapel masih punya penugasan aktif saat dicabut
     final wasGuruMapel = _initialRoles.contains('Guru Mata Pelajaran');
     final isGuruMapelNow = _selectedRoles.contains('Guru Mata Pelajaran');
     if (wasGuruMapel && !isGuruMapelNow && widget.data.hasActiveTeachingAssignment) {

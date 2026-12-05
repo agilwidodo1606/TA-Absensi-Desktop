@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../services/auth_service.dart';
+import '../services/user_management_service.dart';
 import '../widgets/app_sidebar.dart';
 import 'access_denied_page.dart';
 import 'edit_account_page.dart';
@@ -33,6 +35,8 @@ class _StandaloneAccountDetailApp extends StatelessWidget {
 /// Model data akun untuk halaman detail akun
 /// Mendukung akun siswa maupun akun staf/pendidik.
 class AccountDetailData {
+  final int? userId;
+  final String? updatedAt;
   final String nama;
   final String? nisn;
   final String email;
@@ -55,6 +59,8 @@ class AccountDetailData {
   final bool isAlreadyDeleted;
 
   const AccountDetailData({
+    this.userId,
+    this.updatedAt,
     required this.nama,
     this.nisn,
     required this.email,
@@ -169,6 +175,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
   late String? _archivedDate;
   late String? _alasanNonaktif;
   late String? _dinonaktifkanSejak;
+  String? _currentUpdatedAt;
 
   // Warna-warna tema dashboard E-Absensi
   static const Color sidebarBg = Color(0xFF221C38);
@@ -195,6 +202,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     _currentEmail = widget.data.email;
     _currentStatus = widget.data.status;
     _currentRoles = List<String>.from(widget.data.effectiveRoles);
+    _currentUpdatedAt = widget.data.updatedAt;
     _isArchived = widget.data.isArchived || widget.data.archivedAtDate != null;
     _archivedDate = widget.data.archivedAtDate ??
         (_isArchived ? '12 November 2026' : null);
@@ -1042,9 +1050,11 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                 MaterialPageRoute(
                   builder: (_) => EditAccountPage(
                     data: AccountEditData(
+                      userId: widget.data.userId,
                       nama: _currentNama,
                       email: _currentEmail,
                       username: _currentEmail.split('@').first,
+                      updatedAt: _currentUpdatedAt,
                     ),
                   ),
                 ),
@@ -1053,6 +1063,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                 setState(() {
                   _currentNama = result.nama;
                   _currentEmail = result.email;
+                  if (result.updatedAt != null) {
+                    _currentUpdatedAt = result.updatedAt;
+                  }
                   _showAlertBanner = true;
                   _alertBannerTitle = 'Data Akun Berhasil Diperbarui';
                   _alertBannerMessage =
@@ -1178,6 +1191,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
               MaterialPageRoute(
                 builder: (_) => ManageRolePage(
                   data: ManageRoleData(
+                    userId: widget.data.userId,
                     nama: _currentNama,
                     email: _currentEmail,
                     currentRoles: isSiswaRole
@@ -2055,7 +2069,59 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                               'Sistem harus memiliki minimal 1 Admin aktif';
                         });
                       }
-                    : () {
+                    : () async {
+                        final canCallBackend = widget.data.userId != null &&
+                            AuthService.accessToken != null &&
+                            AuthService.accessToken!.isNotEmpty;
+                        if (canCallBackend) {
+                          try {
+                            final updated =
+                                await UserManagementService.shared.setUserStatus(
+                              id: widget.data.userId!,
+                              isActive: false,
+                              inactiveReason: selectedReason,
+                            );
+                            if (!ctx.mounted) return;
+                            Navigator.pop(ctx);
+                            if (!mounted) return;
+                            setState(() {
+                              _currentStatus = 'Nonaktif';
+                              _currentUpdatedAt = updated.updatedAt;
+                              _alasanNonaktif =
+                                  UserManagementService.backendReasonToUiReason(
+                                        updated.inactiveReason,
+                                      ) ??
+                                      selectedReason;
+                              _dinonaktifkanSejak =
+                                  UserManagementService.formatIsoDate(
+                                        updated.deactivatedAt,
+                                      ) ??
+                                      'Hari ini';
+                              _showAlertBanner = false;
+                            });
+                            ScaffoldMessenger.of(this.context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Akun $_currentNama berhasil dinonaktifkan.',
+                                  style: GoogleFonts.poppins(),
+                                ),
+                                backgroundColor: textDark,
+                              ),
+                            );
+                            return;
+                          } on UserAdminApiException catch (e) {
+                            setDialogState(() {
+                              errorMessage = e.message;
+                            });
+                            return;
+                          } catch (e) {
+                            setDialogState(() {
+                              errorMessage = 'Gagal menonaktifkan akun: $e';
+                            });
+                            return;
+                          }
+                        }
+
                         Navigator.pop(ctx);
                         setState(() {
                           _currentStatus = 'Nonaktif';
@@ -2135,7 +2201,70 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                 borderRadius: BorderRadius.circular(8),
               ),
             ),
-            onPressed: () {
+            onPressed: () async {
+              final canCallBackend = widget.data.userId != null &&
+                  AuthService.accessToken != null &&
+                  AuthService.accessToken!.isNotEmpty;
+              if (canCallBackend) {
+                try {
+                  final updated =
+                      await UserManagementService.shared.setUserStatus(
+                    id: widget.data.userId!,
+                    isActive: true,
+                  );
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                  if (!mounted) return;
+                  setState(() {
+                    _currentStatus = 'Aktif';
+                    _currentUpdatedAt = updated.updatedAt;
+                    _isArchived = updated.isArchived;
+                    _archivedDate = null;
+                    _alasanNonaktif = null;
+                    _dinonaktifkanSejak = null;
+                    _alertBannerTitle = 'Akun Berhasil Diaktifkan Kembali';
+                    _alertBannerMessage =
+                        'Akun berhasil diaktifkan kembali. Pengguna sekarang dapat masuk menggunakan email dan kata sandi sebelumnya.';
+                    _showAlertBanner = true;
+                  });
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Akun $_currentNama berhasil diaktifkan kembali.',
+                        style: GoogleFonts.poppins(),
+                      ),
+                      backgroundColor: successGreen,
+                    ),
+                  );
+                  return;
+                } on UserAdminApiException catch (e) {
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    SnackBar(
+                      content: Text(e.message, style: GoogleFonts.poppins()),
+                      backgroundColor: dangerRed,
+                    ),
+                  );
+                  return;
+                } catch (e) {
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Gagal mengaktifkan akun: $e',
+                        style: GoogleFonts.poppins(),
+                      ),
+                      backgroundColor: dangerRed,
+                    ),
+                  );
+                  return;
+                }
+              }
+
               Navigator.pop(ctx);
               setState(() {
                 _currentStatus = 'Aktif';
@@ -2174,12 +2303,62 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => DeleteAccountModal(
+        userId: widget.data.userId,
         targetName: _currentNama,
         targetEmail: _currentEmail,
         initialHasHistory: widget.data.hasHistory,
         initialIsLastActiveAdmin: widget.data.isLastActiveAdmin,
         initialIsAlreadyDeleted: widget.data.isAlreadyDeleted,
-        onDeactivateTriggered: () {
+        onDeactivateTriggered: () async {
+          final canCallBackend = widget.data.userId != null &&
+              AuthService.accessToken != null &&
+              AuthService.accessToken!.isNotEmpty;
+          if (canCallBackend) {
+            try {
+              final updated = await UserManagementService.shared.setUserStatus(
+                id: widget.data.userId!,
+                isActive: false,
+                inactiveReason: 'other',
+              );
+              if (!mounted) return;
+              setState(() {
+                _currentStatus = 'Nonaktif';
+                _currentUpdatedAt = updated.updatedAt;
+                _alasanNonaktif =
+                    UserManagementService.backendReasonToUiReason(
+                          updated.inactiveReason,
+                        ) ??
+                        'Lainnya';
+                _dinonaktifkanSejak =
+                    UserManagementService.formatIsoDate(updated.deactivatedAt) ??
+                        'Hari ini';
+                _showAlertBanner = false;
+              });
+              ScaffoldMessenger.of(this.context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Akun $_currentNama telah dinonaktifkan sebagai alternatif penghapusan.',
+                    style: GoogleFonts.poppins(),
+                  ),
+                  backgroundColor: textDark,
+                ),
+              );
+              return;
+            } catch (e) {
+              if (!mounted) return;
+              ScaffoldMessenger.of(this.context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Gagal menonaktifkan akun: $e',
+                    style: GoogleFonts.poppins(),
+                  ),
+                  backgroundColor: dangerRed,
+                ),
+              );
+              return;
+            }
+          }
+
           setState(() {
             _currentStatus = 'Nonaktif';
             _alasanNonaktif = 'Lainnya';
@@ -2250,6 +2429,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 /// Modal Konfirmasi Hapus Akun (Sesuai Spesifikasi Dokumen "7. Modal Konfirmasi Hapus Akun")
 /// Dipicu dari tombol "Hapus Akun" di Detail Akun (hanya tersedia untuk akun staf).
 class DeleteAccountModal extends StatefulWidget {
+  final int? userId;
   final String targetName;
   final String targetEmail;
   final bool initialHasHistory;
@@ -2261,6 +2441,7 @@ class DeleteAccountModal extends StatefulWidget {
 
   const DeleteAccountModal({
     super.key,
+    this.userId,
     required this.targetName,
     required this.targetEmail,
     this.initialHasHistory = false,
@@ -2583,7 +2764,56 @@ class _DeleteAccountModalState extends State<DeleteAccountModal> {
                       onPressed: (_isMatch &&
                               !_isLastActiveAdmin &&
                               !_isAlreadyDeleted)
-                          ? () {
+                          ? () async {
+                              final canCallBackend = widget.userId != null &&
+                                  AuthService.accessToken != null &&
+                                  AuthService.accessToken!.isNotEmpty;
+                              if (canCallBackend) {
+                                try {
+                                  await UserManagementService.shared
+                                      .deleteUser(widget.userId!);
+                                  if (!context.mounted) return;
+                                  Navigator.pop(context);
+                                  widget.onDeletedConfirmed();
+                                  return;
+                                } on UserAdminApiException catch (e) {
+                                  if (!mounted) return;
+                                  if (e.isAccountHasHistory) {
+                                    setState(() => _hasHistory = true);
+                                    return;
+                                  }
+                                  if (e.isLastAdminProtected) {
+                                    setState(() => _isLastActiveAdmin = true);
+                                    return;
+                                  }
+                                  if (e.isNotFound) {
+                                    setState(() => _isAlreadyDeleted = true);
+                                    return;
+                                  }
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        e.message,
+                                        style: GoogleFonts.poppins(),
+                                      ),
+                                      backgroundColor: dangerRed,
+                                    ),
+                                  );
+                                  return;
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Gagal menghapus akun: $e',
+                                        style: GoogleFonts.poppins(),
+                                      ),
+                                      backgroundColor: dangerRed,
+                                    ),
+                                  );
+                                  return;
+                                }
+                              }
                               Navigator.pop(context);
                               widget.onDeletedConfirmed();
                             }

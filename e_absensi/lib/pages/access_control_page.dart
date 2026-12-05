@@ -1,20 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../services/auth_service.dart';
+import '../services/user_management_service.dart';
 import '../widgets/app_sidebar.dart';
 import '../widgets/master_data_navigator.dart';
 import '../widgets/master_data_top_bar.dart';
 import 'access_denied_page.dart';
 
-/// Halaman Hak Akses Pengguna & Kondisi Sistem (Epic 3 - Referensi RBAC & State)
+/// Halaman Hak Akses Pengguna & Kondisi Sistem (Epic 2 & 3 - RBAC & State)
 ///
 /// Menggabungkan:
 /// - Tema & sidebar gelap reusable (`AppSidebar` dengan menu `Hak akses` aktif)
 /// - Header atas `Hak Akses` (`16px` bold)
-/// - Matriks Hak Akses Master Data (F3.1–F3.5)
+/// - Matriks Hak Akses Master Data (F3.1–F3.5) + Matriks Permission Live (`GET /api/v1/permissions/matrix`)
 /// - 3 Kartu Kondisi Sistem: Akses Ditolak (403), Data Kosong, Data Tidak Ditemukan
 /// - 4 Banner Notifikasi & Pesan Sistem (Sukses, Error, Peringatan, Info)
-class AccessControlPage extends StatelessWidget {
+class AccessControlPage extends StatefulWidget {
   final String roleBadgeLabel;
   final String userName;
   final String userSubtitle;
@@ -30,23 +32,68 @@ class AccessControlPage extends StatelessWidget {
     this.onSidebarNavigate,
   });
 
+  @override
+  State<AccessControlPage> createState() => _AccessControlPageState();
+}
+
+class _AccessControlPageState extends State<AccessControlPage> {
   static const Color _pageBg = Color(0xFFF5F6FA);
   static const Color _borderColor = Color(0xFFE5E7EB);
   static const Color _textDark = Color(0xFF1E1B2E);
   static const Color _textMuted = Color(0xFF6B7280);
   static const Color _tableHeaderBg = Color(0xFFF3F4F6);
 
+  PermissionMatrixData? _liveMatrix;
+  bool _isLoadingMatrix = false;
+  String? _matrixError;
+
+  @override
+  void initState() {
+    super.initState();
+    if (AuthService.accessToken != null &&
+        AuthService.accessToken!.isNotEmpty) {
+      _loadPermissionMatrix();
+    }
+  }
+
+  Future<void> _loadPermissionMatrix() async {
+    setState(() {
+      _isLoadingMatrix = true;
+      _matrixError = null;
+    });
+    try {
+      final matrix = await UserManagementService.shared.getPermissionMatrix();
+      if (!mounted) return;
+      setState(() {
+        _liveMatrix = matrix;
+        _isLoadingMatrix = false;
+      });
+    } on UserAdminApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingMatrix = false;
+        _matrixError = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingMatrix = false;
+        _matrixError = 'Gagal memuat matriks hak akses dari backend: $e';
+      });
+    }
+  }
+
   void _handleSidebarTap(BuildContext context, String menu) {
     if (menu == AppSidebar.menuHakAkses) return;
-    if (onSidebarNavigate != null) {
-      onSidebarNavigate!(menu);
+    if (widget.onSidebarNavigate != null) {
+      widget.onSidebarNavigate!(menu);
       return;
     }
     MasterDataNavigator.navigate(
       context,
       menu,
       currentMenu: AppSidebar.menuHakAkses,
-      enableRoleSwitcher: enableRoleSwitcher,
+      enableRoleSwitcher: widget.enableRoleSwitcher,
     );
   }
 
@@ -83,9 +130,9 @@ class AccessControlPage extends StatelessWidget {
                     MasterDataTopBar(
                       isWide: isWide,
                       breadcrumbs: const ['Hak Akses'],
-                      roleBadgeLabel: roleBadgeLabel,
-                      userName: userName,
-                      userSubtitle: userSubtitle,
+                      roleBadgeLabel: widget.roleBadgeLabel,
+                      userName: widget.userName,
+                      userSubtitle: widget.userSubtitle,
                     ),
                     Expanded(
                       child: SingleChildScrollView(
@@ -118,6 +165,14 @@ class AccessControlPage extends StatelessWidget {
                             _buildPermissionMatrixCard(isCompact),
                             const SizedBox(height: 20),
 
+                            // 1b. Matriks Permission Live dari Backend (GET /api/v1/permissions/matrix)
+                            if (_isLoadingMatrix ||
+                                _liveMatrix != null ||
+                                _matrixError != null) ...[
+                              _buildLiveBackendMatrixCard(),
+                              const SizedBox(height: 20),
+                            ],
+
                             // 2. Tiga Kartu Kondisi Sistem (403, Kosong, Tidak Ditemukan)
                             _buildSystemStatesSection(context, isCompact),
                             const SizedBox(height: 20),
@@ -136,6 +191,142 @@ class AccessControlPage extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildLiveBackendMatrixCard() {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _borderColor),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Matriks Permission RBAC (Backend Live)',
+                  style: GoogleFonts.poppins(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: _textDark,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _isLoadingMatrix ? null : _loadPermissionMatrix,
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: Text(
+                    'Muat Ulang',
+                    style: GoogleFonts.poppins(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: _borderColor),
+          if (_isLoadingMatrix)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_matrixError != null)
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                _matrixError!,
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  color: const Color(0xFFDC2626),
+                ),
+              ),
+            )
+          else if (_liveMatrix != null)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                headingRowColor: WidgetStateProperty.all(_tableHeaderBg),
+                columns: [
+                  DataColumn(
+                    label: Text(
+                      'Permission',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _textDark,
+                      ),
+                    ),
+                  ),
+                  for (final role in _liveMatrix!.roles)
+                    DataColumn(
+                      label: Text(
+                        UserManagementService.backendRoleToUiLabel(
+                          role.name,
+                          role.label,
+                        ),
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _textDark,
+                        ),
+                      ),
+                    ),
+                ],
+                rows: _liveMatrix!.permissions.map((perm) {
+                  return DataRow(
+                    cells: [
+                      DataCell(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              perm.code,
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: _textDark,
+                              ),
+                            ),
+                            if (perm.description != null &&
+                                perm.description!.isNotEmpty)
+                              Text(
+                                perm.description!,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11,
+                                  color: _textMuted,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      for (final role in _liveMatrix!.roles)
+                        DataCell(
+                          Center(
+                            child: Icon(
+                              _liveMatrix!.hasPermission(role.id, perm.id)
+                                  ? Icons.check_circle_rounded
+                                  : Icons.remove_circle_outline_rounded,
+                              size: 18,
+                              color: _liveMatrix!.hasPermission(role.id, perm.id)
+                                  ? const Color(0xFF15803D)
+                                  : const Color(0xFFD1D5DB),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                }).toList(),
+              ),
+            ),
+        ],
+      ),
     );
   }
 

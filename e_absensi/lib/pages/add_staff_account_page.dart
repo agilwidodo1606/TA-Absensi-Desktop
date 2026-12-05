@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../services/auth_service.dart';
+import '../services/user_management_service.dart';
 import '../widgets/app_sidebar.dart';
+import '../widgets/master_data_navigator.dart';
+import '../widgets/master_data_top_bar.dart';
 import 'account_list_page.dart';
 
 /// Entrypoint standalone: Memungkinkan file ini dijalankan langsung
@@ -40,8 +44,6 @@ class AddStaffAccountPage extends StatefulWidget {
 class _AddStaffAccountPageState extends State<AddStaffAccountPage> {
   // Warna tema konsisten dengan dashboard E-Absensi
   static const Color sidebarBg = Color(0xFF221C38);
-  static const Color sidebarActivePill = Color(0xFF383153);
-  static const Color sidebarTextMuted = Color(0xFF9E9AA8);
   static const Color pageBg = Color(0xFFF5F6FA);
   static const Color cardBorderColor = Color(0xFFE5E7EB);
   static const Color textDark = Color(0xFF1E1B2E);
@@ -54,7 +56,19 @@ class _AddStaffAccountPageState extends State<AddStaffAccountPage> {
   static const Color infoBoxIcon = Color(0xFF2563EB);
   static const Color errorRed = Color(0xFFDC2626);
 
-  String _selectedMenu = 'Manajemen akun';
+  void _handleSidebarMenu(String menu) {
+    if (menu == AppSidebar.menuManajemenAkun) {
+      if (Navigator.canPop(context)) {
+        Navigator.pop(context);
+      }
+      return;
+    }
+    MasterDataNavigator.navigate(
+      context,
+      menu,
+      currentMenu: AppSidebar.menuManajemenAkun,
+    );
+  }
 
   // Form Controllers
   final _namaController = TextEditingController();
@@ -64,6 +78,7 @@ class _AddStaffAccountPageState extends State<AddStaffAccountPage> {
   String? _namaError;
   String? _emailError;
   String? _roleError;
+  bool _isSaving = false;
 
   // Selected Roles (Hanya 4 pilihan staf sesuai spesifikasi)
   final Set<String> _selectedRoles = {};
@@ -116,9 +131,12 @@ class _AddStaffAccountPageState extends State<AddStaffAccountPage> {
     return RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(email);
   }
 
-  void _saveStaffAccount() {
+  Future<void> _saveStaffAccount() async {
+    if (_isSaving) return;
     final nama = _namaController.text.trim();
     final email = _emailController.text.trim();
+    final hasToken =
+        AuthService.accessToken != null && AuthService.accessToken!.isNotEmpty;
 
     String? namaErr;
     String? emailErr;
@@ -127,6 +145,8 @@ class _AddStaffAccountPageState extends State<AddStaffAccountPage> {
     // 1. Validasi Nama Lengkap
     if (nama.isEmpty) {
       namaErr = 'Nama lengkap wajib diisi';
+    } else if (nama.length < 2) {
+      namaErr = 'Nama lengkap minimal 2 karakter';
     }
 
     // 2. Validasi Email
@@ -134,7 +154,7 @@ class _AddStaffAccountPageState extends State<AddStaffAccountPage> {
       emailErr = 'Email wajib diisi';
     } else if (!_isValidEmail(email)) {
       emailErr = 'Format email tidak valid';
-    } else if (_existingEmails.contains(email.toLowerCase())) {
+    } else if (!hasToken && _existingEmails.contains(email.toLowerCase())) {
       emailErr = 'Email sudah terdaftar. Gunakan email lain.';
     }
 
@@ -154,7 +174,87 @@ class _AddStaffAccountPageState extends State<AddStaffAccountPage> {
       return;
     }
 
-    // Jika valid, simpan dan berikan feedback sukses
+    if (hasToken) {
+      setState(() => _isSaving = true);
+      try {
+        final created = await UserManagementService.shared.createUser(
+          name: nama,
+          email: email,
+          roles: _selectedRoles.toList(),
+        );
+        if (!mounted) return;
+        setState(() => _isSaving = false);
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Akun staf "${created.name}" berhasil disimpan!'),
+            backgroundColor: successGreen,
+          ),
+        );
+
+        final uiRoles = created.roles
+            .map((r) => UserManagementService.backendRoleToUiLabel(r.name, r.label))
+            .toList();
+        final lockedRoles = created.roles
+            .where((r) => !r.assignable)
+            .map((r) => UserManagementService.backendRoleToUiLabel(r.name, r.label))
+            .toList();
+
+        final newAccount = UserAccountItem(
+          id: created.id,
+          nama: created.name,
+          email: created.email,
+          username: created.email.split('@').first,
+          roles: uiRoles,
+          lockedRoles: lockedRoles,
+          status: created.isActive ? 'Aktif' : 'Nonaktif',
+          isArchived: created.isArchived,
+          nisn: created.nisn,
+          updatedAt: created.updatedAt,
+          kelas: 'Tenaga Pendidik',
+          jurusan: 'Pendidik / Tenaga Kependidikan',
+          deskripsiRole:
+              'Hak akses tenaga pendidik / staf untuk mengelola sistem aplikasi E-Absensi.',
+          isRoleLocked: false,
+        );
+
+        if (Navigator.canPop(context)) {
+          Navigator.pop(context, newAccount);
+        }
+        return;
+      } on UserAdminApiException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _isSaving = false;
+          if (e.isEmailAlreadyExists) {
+            _emailError = e.message;
+          } else if (e.field == 'name') {
+            _namaError = e.message;
+          } else if (e.field == 'roles') {
+            _roleError = e.message;
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: errorRed,
+          ),
+        );
+        return;
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyimpan akun staf: $e'),
+            backgroundColor: errorRed,
+          ),
+        );
+        return;
+      }
+    }
+
+    // Fallback mode offline / preview tanpa login
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Akun staf "$nama" berhasil disimpan!'),
@@ -191,23 +291,48 @@ class _AddStaffAccountPageState extends State<AddStaffAccountPage> {
 
         return Scaffold(
           backgroundColor: pageBg,
-          drawer: (isWide || hideSidebar) ? null : _buildSidebarDrawer(context),
+          drawer: (isWide || hideSidebar)
+              ? null
+              : AppSidebarDrawer(
+                  selectedMenu: AppSidebar.menuManajemenAkun,
+                  onSelectMenu: _handleSidebarMenu,
+                ),
           body: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Sidebar Navigation Kiri
+              // Sidebar Navigation Kiri (Reusable Terbaru)
               if (isWide && !hideSidebar)
                 SizedBox(
-                  width: 250,
-                  child: _buildSidebarContent(context),
+                  width: AppSidebar.sidebarWidth,
+                  child: AppSidebar(
+                    selectedMenu: AppSidebar.menuManajemenAkun,
+                    onSelectMenu: _handleSidebarMenu,
+                  ),
                 ),
 
               // Area Konten Utama Kanan
               Expanded(
                 child: Column(
                   children: [
-                    // Navbar Atas (Header Putih dengan Border Bawah)
-                    _buildTopHeader(isWide),
+                    // Navbar Atas Reusable
+                    MasterDataTopBar(
+                      isWide: isWide,
+                      breadcrumbs: const [
+                        'Master Data',
+                        'Manajemen Akun',
+                        'Tambah Akun Staf',
+                      ],
+                      clickableBreadcrumbs: {
+                        'Manajemen Akun': () {
+                          if (Navigator.canPop(context)) {
+                            Navigator.pop(context);
+                          }
+                        },
+                      },
+                      roleBadgeLabel: 'Admin',
+                      userName: 'Budi Santoso, S.Kom',
+                      userSubtitle: 'Super Administrator',
+                    ),
 
                     // Scrollable Konten Utama
                     Expanded(
@@ -245,393 +370,6 @@ class _AddStaffAccountPageState extends State<AddStaffAccountPage> {
           ),
         );
       },
-    );
-  }
-
-  // ===========================================================================
-  // SIDEBAR (KONSISTEN DENGAN DESAIN SEBELUMNYA)
-  // ===========================================================================
-
-  Widget _buildSidebarDrawer(BuildContext context) {
-    return Drawer(
-      backgroundColor: sidebarBg,
-      child: SafeArea(
-        child: _buildSidebarContent(context),
-      ),
-    );
-  }
-
-  Widget _buildSidebarContent(BuildContext context) {
-    return Container(
-      color: sidebarBg,
-      child: Column(
-        children: [
-          // Logo & Nama Brand
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
-            child: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(9),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.15),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  padding: const EdgeInsets.all(6),
-                  child: Image.asset(
-                    'assets/images/logo_emblem_transparent.png',
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.dashboard_customize_rounded,
-                      color: sidebarBg,
-                      size: 20,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  'E- Absensi',
-                  style: GoogleFonts.poppins(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Menu Navigasi
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              children: [
-                _buildMenuItem(
-                  icon: Icons.grid_view_rounded,
-                  title: 'Dashboard',
-                ),
-                _buildMenuItem(
-                  icon: Icons.calendar_today_outlined,
-                  title: 'Jadwal',
-                ),
-                _buildMenuItem(
-                  icon: Icons.assignment_outlined,
-                  title: 'Rekap absensi',
-                ),
-                _buildMenuItem(
-                  icon: Icons.verified_outlined,
-                  title: 'Kegiatan sekolah',
-                ),
-                _buildMenuItem(
-                  icon: Icons.badge_outlined,
-                  title: 'Kehadiran guru',
-                ),
-                _buildMenuItem(
-                  icon: Icons.menu_book_outlined,
-                  title: 'Rekap jurnal',
-                ),
-                const SizedBox(height: 8),
-
-                // Data Master Group
-                _buildExpandableGroup(
-                  icon: Icons.dns_outlined,
-                  title: 'Data master',
-                  isExpanded: true,
-                  children: [
-                    _buildSubMenuItem(
-                      icon: Icons.manage_accounts_outlined,
-                      title: 'Manajemen akun',
-                      isActive: _selectedMenu == 'Manajemen akun',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-
-                _buildMenuItem(
-                  icon: Icons.shield_outlined,
-                  title: 'Hak akses',
-                ),
-                _buildMenuItem(
-                  icon: Icons.swap_horiz_rounded,
-                  title: 'Migrasi',
-                ),
-                _buildMenuItem(
-                  icon: Icons.insights_rounded,
-                  title: 'Log aktivitas',
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMenuItem({
-    required IconData icon,
-    required String title,
-    bool isActive = false,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => setState(() => _selectedMenu = title),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          margin: const EdgeInsets.symmetric(vertical: 2),
-          decoration: BoxDecoration(
-            color: isActive ? sidebarActivePill : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: isActive ? Colors.white : sidebarTextMuted,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13.5,
-                    fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
-                    color: isActive ? Colors.white : sidebarTextMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildExpandableGroup({
-    required IconData icon,
-    required String title,
-    required bool isExpanded,
-    required List<Widget> children,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          child: Row(
-            children: [
-              Icon(icon, size: 19, color: sidebarTextMuted),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w400,
-                    color: sidebarTextMuted,
-                  ),
-                ),
-              ),
-              Icon(
-                isExpanded
-                    ? Icons.keyboard_arrow_down_rounded
-                    : Icons.keyboard_arrow_right_rounded,
-                size: 18,
-                color: sidebarTextMuted,
-              ),
-            ],
-          ),
-        ),
-        if (isExpanded)
-          Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: Column(children: children),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildSubMenuItem({
-    required IconData icon,
-    required String title,
-    required bool isActive,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => setState(() => _selectedMenu = title),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          margin: const EdgeInsets.symmetric(vertical: 2),
-          decoration: BoxDecoration(
-            color: isActive ? sidebarActivePill : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: isActive ? Colors.white : sidebarTextMuted,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: isActive ? Colors.white : sidebarTextMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ===========================================================================
-  // TOP NAVBAR (HEADER DENGAN GARIS BORDER)
-  // ===========================================================================
-
-  Widget _buildTopHeader(bool isWide) {
-    return Container(
-      height: 68,
-      padding: EdgeInsets.symmetric(horizontal: isWide ? 40 : 16),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          bottom: BorderSide(color: Color(0xFFF0F1F5), width: 1),
-        ),
-      ),
-      child: Row(
-        children: [
-          if (EmbeddedSidebarScope.shouldShowMenuButton(context, isWide))
-            Builder(
-              builder: (ctx) => IconButton(
-                icon: const Icon(Icons.menu_rounded, color: textDark),
-                onPressed: () => EmbeddedSidebarScope.openDrawer(ctx),
-              ),
-            ),
-          Text(
-            'Manajemen Akun',
-            style: GoogleFonts.poppins(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: textDark,
-            ),
-          ),
-          const Spacer(),
-
-          // Lonceng Notifikasi + Red Badge (3)
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              IconButton(
-                icon: const Icon(
-                  Icons.notifications_none_rounded,
-                  color: textMuted,
-                  size: 22,
-                ),
-                onPressed: () {},
-              ),
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Container(
-                  padding: const EdgeInsets.all(3.5),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFEF4444),
-                    shape: BoxShape.circle,
-                  ),
-                  constraints:
-                      const BoxConstraints(minWidth: 16, minHeight: 16),
-                  child: Center(
-                    child: Text(
-                      '3',
-                      style: GoogleFonts.poppins(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        height: 1,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(width: 14),
-
-          // User Profile Pill (Admin)
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: primaryPurple,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  'A',
-                  style: GoogleFonts.poppins(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Admin',
-                    style: GoogleFonts.poppins(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: textDark,
-                      height: 1.2,
-                    ),
-                  ),
-                  Text(
-                    'Super Administrator',
-                    style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w400,
-                      color: textSubtle,
-                      height: 1.2,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 6),
-              const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 18,
-                color: textSubtle,
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 

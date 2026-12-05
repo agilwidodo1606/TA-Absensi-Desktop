@@ -2,10 +2,15 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'session.dart';
 
 class AuthService {
+  static const _kAccessToken = 'auth_access_token';
+  static const _kRefreshToken = 'auth_refresh_token';
+  static const _kCurrentUser = 'auth_current_user';
+
   static String get defaultBaseUrl {
     if (kIsWeb) return 'http://localhost:8080';
     try {
@@ -20,6 +25,61 @@ class AuthService {
   static String? refreshToken;
   static String? lastError;
   static int? lastStatusCode;
+
+  static bool get isLoggedIn =>
+      accessToken != null && accessToken!.trim().isNotEmpty;
+
+  /// Memulihkan sesi login (JWT & profil user) dari SharedPreferences.
+  static Future<void> restoreSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedAccess = prefs.getString(_kAccessToken);
+      final savedRefresh = prefs.getString(_kRefreshToken);
+      final savedUser = prefs.getString(_kCurrentUser);
+
+      if (savedAccess != null && savedAccess.isNotEmpty) {
+        accessToken = savedAccess;
+      }
+      if (savedRefresh != null && savedRefresh.isNotEmpty) {
+        refreshToken = savedRefresh;
+      }
+      if (savedUser != null && savedUser.isNotEmpty) {
+        final decoded = jsonDecode(savedUser);
+        if (decoded is Map<String, dynamic>) {
+          Session.currentUser = decoded;
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Menyimpan sesi login ke SharedPreferences agar tetap bertahan saat reload.
+  static Future<void> saveSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (accessToken != null && accessToken!.isNotEmpty) {
+        await prefs.setString(_kAccessToken, accessToken!);
+      }
+      if (refreshToken != null && refreshToken!.isNotEmpty) {
+        await prefs.setString(_kRefreshToken, refreshToken!);
+      }
+      if (Session.currentUser != null) {
+        await prefs.setString(_kCurrentUser, jsonEncode(Session.currentUser));
+      }
+    } catch (_) {}
+  }
+
+  /// Menghapus sesi login lokal (saat logout / keluar sistem).
+  static Future<void> clearSession() async {
+    accessToken = null;
+    refreshToken = null;
+    Session.currentUser = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kAccessToken);
+      await prefs.remove(_kRefreshToken);
+      await prefs.remove(_kCurrentUser);
+    } catch (_) {}
+  }
 
   // =========================================================================
   // LOGIN
@@ -73,6 +133,7 @@ class AuthService {
           return false;
         }
 
+        await saveSession();
         return true;
       }
 
@@ -374,6 +435,7 @@ class AuthService {
           if (data['user'] is Map<String, dynamic>) {
             Session.currentUser = data['user'] as Map<String, dynamic>;
           }
+          await saveSession();
         }
         return true;
       }

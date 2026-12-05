@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
+import '../services/leave_review_service.dart';
 
 /// Reusable Sidebar Navigation E-Absensi.
 ///
@@ -20,7 +23,11 @@ class AppSidebar extends StatefulWidget {
   static const String menuDashboard = menuBeranda;
   static const String menuJadwal = 'Jadwal';
   static const String menuImportJadwal = 'Import Jadwal';
+  static const String menuAbsensiKelas = 'Absensi Kelas';
   static const String menuRekapAbsensi = 'Rekap absensi';
+  static const String menuTinjauIzinSakit = 'Tinjau Pengajuan';
+  static const String menuStatusPengajuan = 'Status Pengajuan';
+  static const String menuSuratDiunggah = 'Surat yang Diunggah';
   static const String menuKegiatanSekolah = 'Kegiatan sekolah';
   static const String menuKehadiranGuru = 'Kehadiran guru';
   static const String menuRekapJurnal = 'Rekap jurnal';
@@ -38,12 +45,14 @@ class AppSidebar extends StatefulWidget {
   final String selectedMenu;
   final ValueChanged<String> onSelectMenu;
   final VoidCallback? onLogout;
+  final ValueListenable<int>? pendingDraftCountListenable;
 
   const AppSidebar({
     super.key,
     required this.selectedMenu,
     required this.onSelectMenu,
     this.onLogout,
+    this.pendingDraftCountListenable,
   });
 
   @override
@@ -134,9 +143,30 @@ class _AppSidebarState extends State<AppSidebar> {
                       widget.selectedMenu == 'Jadwal Pelajaran',
                 ),
                 _buildMenuItem(
+                  icon: Icons.how_to_reg_outlined,
+                  title: AppSidebar.menuAbsensiKelas,
+                  isActive: widget.selectedMenu == AppSidebar.menuAbsensiKelas,
+                ),
+                _buildMenuItem(
                   icon: Icons.description_outlined,
                   title: AppSidebar.menuRekapAbsensi,
                   isActive: widget.selectedMenu == AppSidebar.menuRekapAbsensi,
+                ),
+                ValueListenableBuilder<int>(
+                  valueListenable: widget.pendingDraftCountListenable ??
+                      DummyLeaveReviewApiService.shared.pendingCountListenable,
+                  builder: (_, count, __) => _buildMenuItem(
+                    icon: Icons.fact_check_outlined,
+                    title: AppSidebar.menuTinjauIzinSakit,
+                    isActive:
+                        widget.selectedMenu == AppSidebar.menuTinjauIzinSakit,
+                    badgeCount: count > 0 ? count : null,
+                  ),
+                ),
+                _buildMenuItem(
+                  icon: Icons.folder_copy_outlined,
+                  title: AppSidebar.menuSuratDiunggah,
+                  isActive: widget.selectedMenu == AppSidebar.menuSuratDiunggah,
                 ),
                 _buildMenuItem(
                   icon: Icons.assignment_turned_in_outlined,
@@ -153,6 +183,12 @@ class _AppSidebarState extends State<AppSidebar> {
                   icon: Icons.menu_book_outlined,
                   title: AppSidebar.menuRekapJurnal,
                   isActive: widget.selectedMenu == AppSidebar.menuRekapJurnal,
+                ),
+                _buildMenuItem(
+                  icon: Icons.assignment_outlined,
+                  title: AppSidebar.menuStatusPengajuan,
+                  isActive:
+                      widget.selectedMenu == AppSidebar.menuStatusPengajuan,
                 ),
                 const SizedBox(height: 6),
 
@@ -272,6 +308,7 @@ class _AppSidebarState extends State<AppSidebar> {
     required IconData icon,
     required String title,
     bool isActive = false,
+    int? badgeCount,
   }) {
     return Material(
       color: Colors.transparent,
@@ -279,8 +316,8 @@ class _AppSidebarState extends State<AppSidebar> {
         borderRadius: BorderRadius.circular(8),
         onTap: () => widget.onSelectMenu(title),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          margin: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8.5),
+          margin: const EdgeInsets.symmetric(vertical: 1.5),
           decoration: BoxDecoration(
             color: isActive ? AppSidebar.sidebarActivePill : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
@@ -305,6 +342,27 @@ class _AppSidebarState extends State<AppSidebar> {
                   ),
                 ),
               ),
+              if (badgeCount != null && badgeCount > 0) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2563EB),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$badgeCount',
+                    style: GoogleFonts.poppins(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -368,12 +426,14 @@ class AppSidebarDrawer extends StatelessWidget {
   final String selectedMenu;
   final ValueChanged<String> onSelectMenu;
   final VoidCallback? onLogout;
+  final ValueListenable<int>? pendingDraftCountListenable;
 
   const AppSidebarDrawer({
     super.key,
     required this.selectedMenu,
     required this.onSelectMenu,
     this.onLogout,
+    this.pendingDraftCountListenable,
   });
 
   @override
@@ -383,6 +443,7 @@ class AppSidebarDrawer extends StatelessWidget {
       child: SafeArea(
         child: AppSidebar(
           selectedMenu: selectedMenu,
+          pendingDraftCountListenable: pendingDraftCountListenable,
           onSelectMenu: (menu) {
             Navigator.of(context).pop();
             onSelectMenu(menu);

@@ -22,6 +22,34 @@ class ApiResponse<T> {
     required this.statusCode,
   });
 
+  /// Mengambil nama field pertama dari daftar `errors` backend (422).
+  String? get firstErrorField {
+    final list = errors;
+    if (list == null || list.isEmpty) return null;
+    final first = list.first;
+    if (first is Map) {
+      final field = first['field']?.toString();
+      if (field != null && field.isNotEmpty) return field;
+    }
+    return null;
+  }
+
+  /// Mengambil pesan error terbaik untuk ditampilkan ke pengguna.
+  String get bestErrorMessage {
+    final list = errors;
+    if (list != null && list.isNotEmpty) {
+      final first = list.first;
+      if (first is Map && first['message'] != null) {
+        final msg = first['message'].toString().trim();
+        if (msg.isNotEmpty) return msg;
+      } else if (first != null && first.toString().trim().isNotEmpty) {
+        return first.toString().trim();
+      }
+    }
+    if (message.trim().isNotEmpty) return message.trim();
+    return 'Terjadi kesalahan pada server (HTTP $statusCode).';
+  }
+
   factory ApiResponse.fromJson(
     Map<String, dynamic> json,
     int statusCode, {
@@ -36,6 +64,29 @@ class ApiResponse<T> {
           : (json['data'] as T?),
       errors: json['errors'] is List ? (json['errors'] as List) : null,
       statusCode: statusCode,
+    );
+  }
+
+  factory ApiResponse.fromHttpResponse(
+    http.Response response, {
+    T Function(dynamic data)? parser,
+  }) {
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        return ApiResponse.fromJson(
+          decoded,
+          response.statusCode,
+          parser: parser,
+        );
+      }
+    } catch (_) {}
+    return ApiResponse.error(
+      message: response.body.isNotEmpty
+          ? 'Respons server tidak valid (HTTP ${response.statusCode}).'
+          : 'Server mengembalikan respons kosong (HTTP ${response.statusCode}).',
+      code: 'INVALID_RESPONSE',
+      statusCode: response.statusCode,
     );
   }
 
@@ -89,7 +140,7 @@ class ApiClient {
   /// GET Request
   static Future<ApiResponse<T>> get<T>(
     String path, {
-    Map<String, String>? queryParams,
+    Map<String, dynamic>? queryParams,
     T Function(dynamic data)? parser,
     Duration timeout = const Duration(seconds: 10),
   }) async {
@@ -102,8 +153,7 @@ class ApiClient {
       final response =
           await http.get(uri, headers: authHeaders).timeout(timeout);
 
-      final Map<String, dynamic> json = jsonDecode(response.body);
-      return ApiResponse.fromJson(json, response.statusCode, parser: parser);
+      return ApiResponse.fromHttpResponse(response, parser: parser);
     } catch (e) {
       debugPrint('[ApiClient GET Error] $path: $e');
       return ApiResponse.error(
@@ -129,10 +179,35 @@ class ApiClient {
           )
           .timeout(timeout);
 
-      final Map<String, dynamic> json = jsonDecode(response.body);
-      return ApiResponse.fromJson(json, response.statusCode, parser: parser);
+      return ApiResponse.fromHttpResponse(response, parser: parser);
     } catch (e) {
       debugPrint('[ApiClient POST Error] $path: $e');
+      return ApiResponse.error(
+        message: 'Gagal terhubung ke backend ($e)',
+      );
+    }
+  }
+
+  /// PUT Request
+  static Future<ApiResponse<T>> put<T>(
+    String path, {
+    dynamic body,
+    T Function(dynamic data)? parser,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl$path');
+      final response = await http
+          .put(
+            uri,
+            headers: authHeaders,
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(timeout);
+
+      return ApiResponse.fromHttpResponse(response, parser: parser);
+    } catch (e) {
+      debugPrint('[ApiClient PUT Error] $path: $e');
       return ApiResponse.error(
         message: 'Gagal terhubung ke backend ($e)',
       );
@@ -156,8 +231,7 @@ class ApiClient {
           )
           .timeout(timeout);
 
-      final Map<String, dynamic> json = jsonDecode(response.body);
-      return ApiResponse.fromJson(json, response.statusCode, parser: parser);
+      return ApiResponse.fromHttpResponse(response, parser: parser);
     } catch (e) {
       debugPrint('[ApiClient PATCH Error] $path: $e');
       return ApiResponse.error(
@@ -177,8 +251,7 @@ class ApiClient {
       final response =
           await http.delete(uri, headers: authHeaders).timeout(timeout);
 
-      final Map<String, dynamic> json = jsonDecode(response.body);
-      return ApiResponse.fromJson(json, response.statusCode, parser: parser);
+      return ApiResponse.fromHttpResponse(response, parser: parser);
     } catch (e) {
       debugPrint('[ApiClient DELETE Error] $path: $e');
       return ApiResponse.error(

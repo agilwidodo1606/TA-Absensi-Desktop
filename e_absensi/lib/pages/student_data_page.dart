@@ -32,7 +32,7 @@ class StudentDataPage extends StatefulWidget {
   const StudentDataPage({
     super.key,
     required this.apiService,
-    required this.classOptions,
+    this.classOptions = const [],
     this.currentRole = StudentUserRole.admin,
     this.currentUserName = 'Budi Santoso, S.Kom',
     this.academicYearLabel = '2026/2027 · Semester 1',
@@ -61,6 +61,7 @@ class _StudentDataPageState extends State<StudentDataPage>
 
   StudentUserRole _activeRole = StudentUserRole.admin;
   List<StudentItem> _students = [];
+  List<ClassOptionItem> _classOptions = [];
   int _total = 0;
   int _totalPages = 1;
   int _page = 1;
@@ -76,7 +77,7 @@ class _StudentDataPageState extends State<StudentDataPage>
   String get _assignedClassName {
     final targetId = widget.assignedClassIdForWaliKelas;
     if (targetId == null) return 'X IPA 1';
-    for (final c in widget.classOptions) {
+    for (final c in _classOptions) {
       if (c.id == targetId) return c.name;
     }
     return 'X IPA 1';
@@ -86,6 +87,7 @@ class _StudentDataPageState extends State<StudentDataPage>
   void initState() {
     super.initState();
     _activeRole = widget.currentRole;
+    _classOptions = List<ClassOptionItem>.from(widget.classOptions);
     _shimmerController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1100),
@@ -94,7 +96,17 @@ class _StudentDataPageState extends State<StudentDataPage>
     if (_activeRole == StudentUserRole.waliKelas) {
       _selectedClassFilter = widget.assignedClassIdForWaliKelas;
     }
+    _loadClassOptions();
     _fetchStudents();
+  }
+
+  Future<void> _loadClassOptions() async {
+    try {
+      final live = await widget.apiService.getClassOptions();
+      if (mounted && live.isNotEmpty) {
+        setState(() => _classOptions = live);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -565,7 +577,7 @@ class _StudentDataPageState extends State<StudentDataPage>
   Widget _buildFilterCard(bool isMobileCompact) {
     // PRD F3.1: Wali Kelas tidak menampilkan filter Kelas karena dibatasi kelasnya sendiri.
     final showClassFilter = _activeRole != StudentUserRole.waliKelas;
-    final activeClasses = widget.classOptions.where((c) => c.isActive).toList();
+    final activeClasses = _classOptions.where((c) => c.isActive).toList();
 
     final searchField = Container(
       width: isMobileCompact ? double.infinity : 340,

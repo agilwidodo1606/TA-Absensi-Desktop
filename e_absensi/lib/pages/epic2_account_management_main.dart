@@ -92,7 +92,6 @@ class _Epic2AccountShellState extends State<_Epic2AccountShell> {
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
 
   late String _activeRoute;
-  bool _sidebarCollapsed = false;
   bool _accountGroupExpanded = true;
   bool _accessGroupExpanded = true;
 
@@ -232,14 +231,11 @@ class _Epic2AccountShellState extends State<_Epic2AccountShell> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 960;
-        final showPersistentSidebar = isWide && !_sidebarCollapsed;
         final needsFloatingMenuButton =
             _activeRoute == '/akses-ditolak' || _activeRoute == '/login';
 
         void openNavigation() {
-          if (isWide) {
-            setState(() => _sidebarCollapsed = false);
-          } else {
+          if (!isWide) {
             _scaffoldKey.currentState?.openDrawer();
           }
         }
@@ -258,7 +254,7 @@ class _Epic2AccountShellState extends State<_Epic2AccountShell> {
           body: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (showPersistentSidebar)
+              if (isWide)
                 SizedBox(
                   width: AppSidebar.sidebarWidth,
                   child: _buildSidebar(isDrawer: false),
@@ -266,7 +262,7 @@ class _Epic2AccountShellState extends State<_Epic2AccountShell> {
               Expanded(
                 child: EmbeddedSidebarScope(
                   hideInnerSidebar: true,
-                  outerSidebarVisible: showPersistentSidebar,
+                  outerSidebarVisible: isWide,
                   onOpenDrawer: openNavigation,
                   child: Stack(
                     children: [
@@ -278,7 +274,7 @@ class _Epic2AccountShellState extends State<_Epic2AccountShell> {
                           _Epic2RouteObserver(onRouteChanged: _syncActiveRoute),
                         ],
                       ),
-                      if (!showPersistentSidebar && needsFloatingMenuButton)
+                      if (!isWide && needsFloatingMenuButton)
                         SafeArea(
                           child: Padding(
                             padding: const EdgeInsets.all(12),
@@ -344,9 +340,9 @@ class _Epic2AccountShellState extends State<_Epic2AccountShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header Logo + Badge Epic 2
+          // Logo Emblem Kotak Putih & Teks E-Absensi (desain AppSidebar terbaru)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 18, 12, 16),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
             child: Row(
               children: [
                 Container(
@@ -374,46 +370,19 @@ class _Epic2AccountShellState extends State<_Epic2AccountShell> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'E- Absensi',
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
-                      Text(
-                        'Epic 2 · Manajemen Akun',
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                          fontSize: 10.5,
-                          color: AppSidebar.sidebarTextMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (!isDrawer)
-                  Tooltip(
-                    message: 'Sembunyikan sidebar',
-                    child: IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(
-                        Icons.chevron_left_rounded,
-                        color: AppSidebar.sidebarTextMuted,
-                        size: 20,
-                      ),
-                      onPressed: () =>
-                          setState(() => _sidebarCollapsed = true),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    'E- Absensi',
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                      letterSpacing: 0.2,
                     ),
                   ),
+                ),
               ],
             ),
           ),
@@ -618,7 +587,7 @@ class _Epic2AccountShellState extends State<_Epic2AccountShell> {
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.poppins(
                         fontSize: 13,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w400,
                         color: AppSidebar.sidebarTextMuted,
                       ),
                     ),

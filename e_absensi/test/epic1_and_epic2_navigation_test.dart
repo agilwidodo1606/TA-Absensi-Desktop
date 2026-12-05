@@ -17,6 +17,7 @@ import 'package:e_absensi/pages/register_page.dart';
 import 'package:e_absensi/pages/reset_password_page.dart';
 import 'package:e_absensi/services/session.dart';
 import 'package:e_absensi/widgets/app_sidebar.dart';
+import 'package:e_absensi/widgets/master_data_top_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -117,6 +118,7 @@ void main() {
 
     await tapSidebar('Tambah Akun Staf');
     expect(find.byType(AddStaffAccountPage), findsOneWidget);
+    expect(find.byType(AppSidebar), findsNothing);
 
     await tapSidebar('Detail Akun (Siswa)');
     expect(find.byType(AccountDetailPage), findsOneWidget);
@@ -145,5 +147,43 @@ void main() {
 
     await tapSidebar('Daftar Akun', ms: 900);
     expect(find.byType(AccountListPage), findsOneWidget);
+  });
+
+  testWidgets(
+      'AccountListPage paginates 20 items per page with standard footer and AddStaffAccountPage renders latest AppSidebar',
+      (tester) async {
+    await setDesktopSurface(tester);
+
+    final originalOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.exceptionAsString().contains('overflowed by')) return;
+      originalOnError?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = originalOnError);
+
+    await tester.pumpWidget(const MaterialApp(home: AccountListPage()));
+    await tester.pump();
+
+    // Halaman 1: 20 data pertama dari 23 akun non-arsip + desain pagination standar
+    expect(find.text('Menampilkan 1–20 dari 23 akun'), findsOneWidget);
+    expect(find.text('Sebelumnya'), findsOneWidget);
+    expect(find.text('Berikutnya'), findsOneWidget);
+    expect(find.text('Ahmad Fauzi'), findsOneWidget);
+    expect(find.text('Siti Nurhaliza Putri'), findsNothing);
+
+    // Pindah ke halaman 2 -> tampil sisa 3 data (21-23)
+    await tester.ensureVisible(find.text('Berikutnya'));
+    await tester.tap(find.text('Berikutnya'));
+    await tester.pump();
+    expect(find.text('Menampilkan 21–23 dari 23 akun'), findsOneWidget);
+    expect(find.text('Siti Nurhaliza Putri'), findsOneWidget);
+    expect(find.text('Ahmad Fauzi'), findsNothing);
+
+    // Verifikasi AddStaffAccountPage memakai AppSidebar & MasterDataTopBar terbaru
+    await tester.pumpWidget(const MaterialApp(home: AddStaffAccountPage()));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppSidebar), findsOneWidget);
+    expect(find.byType(MasterDataTopBar), findsOneWidget);
+    expect(find.text('Tambah Akun Staf'), findsAtLeastNWidgets(2));
   });
 }

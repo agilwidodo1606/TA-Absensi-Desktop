@@ -14,27 +14,21 @@ import 'pages/otp_page.dart';
 import 'pages/password_success_page.dart';
 import 'pages/register_page.dart';
 import 'pages/reset_password_page.dart';
-import 'pages/academic_year_data_page.dart';
 import 'pages/access_control_page.dart';
-import 'pages/class_data_page.dart';
+import 'pages/attendance_recap_page.dart';
 import 'pages/dashboard_page.dart';
-import 'pages/student_data_page.dart';
-import 'pages/subject_data_page.dart';
-import 'pages/teacher_data_page.dart';
-import 'services/dummy_student_service.dart';
-import 'services/dummy_teacher_service.dart';
+import 'pages/my_attendance_history_page.dart';
+import 'services/attendance_recap_service.dart';
+import 'services/http_master_data_services.dart';
+import 'services/student_attendance_service.dart';
+import 'widgets/app_sidebar.dart';
+import 'widgets/master_data_navigator.dart';
 
 class App extends StatelessWidget {
   const App({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final studentService = DummyStudentApiService.shared;
-    final teacherService = DummyTeacherApiService.shared;
-    final classService = DummyClassApiService.shared;
-    final subjectService = DummySubjectApiService.shared;
-    final academicYearService = DummyAcademicYearApiService.shared;
-
     return MaterialApp(
       title: 'E-Absensi',
       debugShowCheckedModeBanner: false,
@@ -43,6 +37,26 @@ class App extends StatelessWidget {
       routes: {
         '/beranda': (_) => const DashboardPage(),
         '/dashboard': (_) => const DashboardPage(),
+        '/rekap-absensi': (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuRekapAbsensi)!,
+        '/absensi-kelas': (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuAbsensiKelas)!,
+        '/surat-diunggah': (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuSuratDiunggah)!,
+        '/tinjau-pengajuan': (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuTinjauIzinSakit)!,
+        '/status-pengajuan': (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuStatusPengajuan)!,
+        '/rekap-export-absensi': (_) => AttendanceRecapPage(
+              apiService: DummyAttendanceRecapApiService.shared,
+              currentRole: SessionRoleHelper.attendanceRecapRole,
+              currentUserName: SessionRoleHelper.currentUserName,
+            ),
+        '/riwayat-absensi': (_) => MyAttendanceHistoryPage(
+              apiService: DummyStudentAttendanceApiService.shared,
+              currentRole: SessionRoleHelper.myAttendanceRole,
+              currentUserName: SessionRoleHelper.currentUserName,
+            ),
         '/login': (_) => const LoginPage(),
         '/registrasi': (_) => const RegisterPage(),
         '/lupa-sandi': (_) => const ForgotPasswordPage(),
@@ -52,25 +66,19 @@ class App extends StatelessWidget {
         '/detail-akun': (_) => const AccountDetailPage(),
         '/manajemen-akun': (_) => const AccountListPage(),
         '/daftar-akun': (_) => const AccountListPage(),
-        '/data-siswa': (_) => StudentDataPage(
-              apiService: studentService,
-              classOptions: studentService.allClasses,
+        '/data-siswa': (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuDataSiswa)!,
+        '/data-guru': (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuDataGuru)!,
+        '/data-kelas': (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuDataKelas)!,
+        '/mata-pelajaran': (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuMataPelajaran)!,
+        '/tahun-ajaran': (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuTahunAjaran)!,
+        '/hak-akses': (_) => AccessControlPage(
+              userName: SessionRoleHelper.currentUserName,
             ),
-        '/data-guru': (_) => TeacherDataPage(
-              apiService: teacherService,
-              subjectOptions: teacherService.allSubjects,
-            ),
-        '/data-kelas': (_) => ClassDataPage(
-              apiService: classService,
-              academicYearOptions: classService.allAcademicYears,
-            ),
-        '/mata-pelajaran': (_) => SubjectDataPage(
-              apiService: subjectService,
-            ),
-        '/tahun-ajaran': (_) => AcademicYearDataPage(
-              apiService: academicYearService,
-            ),
-        '/hak-akses': (_) => const AccessControlPage(),
         '/tambah-akun-staf': (_) => const AddStaffAccountPage(),
         '/ubah-akun': (_) => const EditAccountPage(),
         '/kelola-role': (_) => const ManageRolePage(),

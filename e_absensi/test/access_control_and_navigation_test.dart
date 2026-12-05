@@ -116,8 +116,10 @@ void main() {
     await tapAndWait(find.text('Manajemen akun').first, ms: 900);
     expect(find.byType(AccountListPage), findsOneWidget);
 
-    // Manajemen akun -> Data Siswa
+    // Manajemen akun -> Data Siswa (offline mode: tampilkan data dummy, bukan error koneksi backend)
     await tapAndWait(find.text('Data Siswa').first);
     expect(find.byType(StudentDataPage), findsOneWidget);
+    expect(find.text('Ahmad Fauzan Ramadhan'), findsOneWidget);
+    expect(find.textContaining('Gagal terhubung ke backend'), findsNothing);
   });
 }

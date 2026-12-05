@@ -2,6 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../services/auth_service.dart';
+import '../services/session.dart';
+import '../services/user_management_service.dart';
 import '../widgets/app_sidebar.dart';
 import '../widgets/master_data_navigator.dart';
 import '../widgets/master_data_top_bar.dart';
@@ -35,10 +38,12 @@ class _StandaloneAccountListApp extends StatelessWidget {
 
 /// Model data akun dalam tabel daftar akun
 class UserAccountItem {
+  final int? id;
   final String nama;
   final String email;
   final String username;
   final List<String> roles; // Bisa lebih dari 1 role per akun
+  final List<String> lockedRoles;
   final String status; // 'Aktif' | 'Nonaktif'
   final bool isArchived; // Penanda arsip
   final String? nisn;
@@ -46,12 +51,18 @@ class UserAccountItem {
   final String? jurusan;
   final String? deskripsiRole;
   final bool isRoleLocked;
+  final String? updatedAt;
+  final String? inactiveReason;
+  final String? deactivatedAt;
+  final String? archivedAt;
 
   const UserAccountItem({
+    this.id,
     required this.nama,
     required this.email,
     required this.username,
     required this.roles,
+    this.lockedRoles = const [],
     required this.status,
     this.isArchived = false,
     this.nisn,
@@ -59,7 +70,48 @@ class UserAccountItem {
     this.jurusan,
     this.deskripsiRole,
     this.isRoleLocked = true,
+    this.updatedAt,
+    this.inactiveReason,
+    this.deactivatedAt,
+    this.archivedAt,
   });
+
+  factory UserAccountItem.fromBackend(BackendUserItem user) {
+    final uiRoles = user.roles
+        .map((r) => UserManagementService.backendRoleToUiLabel(r.name, r.label))
+        .toList();
+    final locked = user.roles
+        .where((r) => !r.assignable)
+        .map((r) => UserManagementService.backendRoleToUiLabel(r.name, r.label))
+        .toList();
+    final isStudent = user.roles
+        .any((r) => r.name == 'siswa' || r.name == 'siswa_inti');
+
+    return UserAccountItem(
+      id: user.id,
+      nama: user.name,
+      email: user.email,
+      username: user.email.split('@').first,
+      roles: uiRoles.isNotEmpty ? uiRoles : const ['Siswa'],
+      lockedRoles: locked,
+      status: user.isActive ? 'Aktif' : 'Nonaktif',
+      isArchived: user.isArchived,
+      nisn: user.nisn,
+      kelas: isStudent ? 'Siswa' : 'Tenaga Pendidik / Staf',
+      jurusan: isStudent ? 'Peserta Didik' : 'Pendidik / Tenaga Kependidikan',
+      deskripsiRole: user.roles
+          .map((r) => r.description)
+          .whereType<String>()
+          .where((d) => d.trim().isNotEmpty)
+          .join(' · '),
+      isRoleLocked: isStudent,
+      updatedAt: user.updatedAt,
+      inactiveReason:
+          UserManagementService.backendReasonToUiReason(user.inactiveReason),
+      deactivatedAt: UserManagementService.formatIsoDate(user.deactivatedAt),
+      archivedAt: UserManagementService.formatIsoDate(user.archivedAt),
+    );
+  }
 }
 
 /// Halaman Daftar Akun (Manajemen Akun)
@@ -124,10 +176,16 @@ class _AccountListPageState extends State<AccountListPage>
   // State data / loading / error
   bool _isLoading = false;
   bool _hasError = false;
+  bool _usingBackend = false;
 
-  // Pagination
+  // Pagination (20 data per halaman)
   int _currentPage = 1;
-  final int _totalPages = 82;
+  int _totalPages = 1;
+  int _totalAccountsFromBackend = 0;
+  final int _pageLimit = 20;
+
+  bool get _hasBackendSession =>
+      AuthService.accessToken != null && AuthService.accessToken!.isNotEmpty;
 
   // Animation controller untuk skeleton shimmer loading
   late AnimationController _shimmerController;
@@ -236,6 +294,156 @@ class _AccountListPageState extends State<AccountListPage>
       kelas: 'Laboran Komputer',
       jurusan: 'Tenaga Kependidikan',
     ),
+    const UserAccountItem(
+      nama: 'Nadia Kartika Putri',
+      email: 'nadia.kartika@sekolah.sch.id',
+      username: 'nadiak',
+      roles: ['Guru Mata Pelajaran'],
+      status: 'Aktif',
+      nisn: '199104022019032006',
+      kelas: 'Guru Bahasa Inggris',
+      jurusan: 'Pendidik',
+    ),
+    const UserAccountItem(
+      nama: 'Bagas Pratama',
+      email: 'bagas.pratama@gmail.com',
+      username: 'bagasp',
+      roles: ['Siswa'],
+      status: 'Aktif',
+      nisn: '0083910445',
+      kelas: 'X IPA 2',
+      jurusan: 'X - Ilmu Pengetahuan Alam 2',
+    ),
+    const UserAccountItem(
+      nama: 'Dewi Lestari',
+      email: 'dewi.lestari@gmail.com',
+      username: 'dewil',
+      roles: ['Siswa'],
+      status: 'Aktif',
+      nisn: '0078123904',
+      kelas: 'XI IPS 1',
+      jurusan: 'XI - Ilmu Pengetahuan Sosial 1',
+    ),
+    const UserAccountItem(
+      nama: 'Hendra Kusuma',
+      email: 'hendra.kusuma@sekolah.sch.id',
+      username: 'hendrak',
+      roles: ['Guru Mata Pelajaran', 'Wali Kelas'],
+      status: 'Aktif',
+      nisn: '198002112006041009',
+      kelas: 'Guru Kimia',
+      jurusan: 'Pendidik',
+    ),
+    const UserAccountItem(
+      nama: 'Rina Kartika',
+      email: 'rina.kartika@sekolah.sch.id',
+      username: 'rinak',
+      roles: ['Guru Mata Pelajaran', 'Wali Kelas'],
+      status: 'Aktif',
+      nisn: '198906242014022003',
+      kelas: 'Guru Ekonomi',
+      jurusan: 'Pendidik',
+    ),
+    const UserAccountItem(
+      nama: 'Agus Salim',
+      email: 'agus.salim@sekolah.sch.id',
+      username: 'aguss',
+      roles: ['Guru Mata Pelajaran', 'Wali Kelas'],
+      status: 'Aktif',
+      nisn: '197511082002121002',
+      kelas: 'Guru Matematika',
+      jurusan: 'Pendidik',
+    ),
+    const UserAccountItem(
+      nama: 'Dedi Setiawan',
+      email: 'dedi.setiawan@sekolah.sch.id',
+      username: 'dedis',
+      roles: ['Guru Mata Pelajaran', 'Waka Kurikulum'],
+      status: 'Aktif',
+      nisn: '198301192009031007',
+      kelas: 'Guru Biologi',
+      jurusan: 'Pendidik',
+    ),
+    const UserAccountItem(
+      nama: 'Putri Ayuningtyas',
+      email: 'putri.ayuningtyas@gmail.com',
+      username: 'putria',
+      roles: ['Siswa'],
+      status: 'Aktif',
+      nisn: '0078123910',
+      kelas: 'XI IPS 1',
+      jurusan: 'XI - Ilmu Pengetahuan Sosial 1',
+    ),
+    const UserAccountItem(
+      nama: 'Fajar Nugroho',
+      email: 'fajar.nugroho@gmail.com',
+      username: 'fajarn',
+      roles: ['Siswa'],
+      status: 'Nonaktif',
+      nisn: '0077201144',
+      kelas: 'XI IPA 1',
+      jurusan: 'XI - Ilmu Pengetahuan Alam 1',
+    ),
+    const UserAccountItem(
+      nama: 'Intan Permatasari',
+      email: 'intan.permata@gmail.com',
+      username: 'intanp',
+      roles: ['Siswa'],
+      status: 'Aktif',
+      nisn: '0069041212',
+      kelas: 'XII IPA 1',
+      jurusan: 'XII - Ilmu Pengetahuan Alam 1',
+    ),
+    const UserAccountItem(
+      nama: 'Reza Pahlevi',
+      email: 'reza.pahlevi@gmail.com',
+      username: 'rezap',
+      roles: ['Siswa'],
+      status: 'Nonaktif',
+      nisn: '0084519213',
+      kelas: 'X IPA 1',
+      jurusan: 'X - Ilmu Pengetahuan Alam 1',
+    ),
+    const UserAccountItem(
+      nama: 'Tiara Puspita',
+      email: 'tiara.puspita@gmail.com',
+      username: 'tiarap',
+      roles: ['Siswa'],
+      status: 'Aktif',
+      nisn: '0085102944',
+      kelas: 'X IPA 1',
+      jurusan: 'X - Ilmu Pengetahuan Alam 1',
+    ),
+    const UserAccountItem(
+      nama: 'Bayu Segara',
+      email: 'bayu.segara@gmail.com',
+      username: 'bayus',
+      roles: ['Siswa'],
+      status: 'Aktif',
+      nisn: '0083910515',
+      kelas: 'X IPA 2',
+      jurusan: 'X - Ilmu Pengetahuan Alam 2',
+    ),
+    const UserAccountItem(
+      nama: 'Nadia Safira Ananda',
+      email: 'nadia.safira@siswa.sch.id',
+      username: 'nadias',
+      roles: ['Siswa'],
+      status: 'Aktif',
+      nisn: '0085102933',
+      kelas: 'Tanpa Kelas',
+      jurusan: '-',
+    ),
+    const UserAccountItem(
+      nama: 'Siti Nurhaliza Putri',
+      email: 'siti.nurhaliza@siswa.sch.id',
+      username: 'sitin',
+      roles: ['Siswa'],
+      status: 'Aktif',
+      nisn: '0084519202',
+      kelas: 'X IPA 1',
+      jurusan: 'X - Ilmu Pengetahuan Alam 1',
+    ),
   ];
 
   @override
@@ -245,6 +453,11 @@ class _AccountListPageState extends State<AccountListPage>
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     )..repeat(reverse: true);
+
+    if (_hasBackendSession) {
+      _usingBackend = true;
+      _fetchUsersFromBackend(targetPage: 1);
+    }
   }
 
   @override
@@ -255,17 +468,68 @@ class _AccountListPageState extends State<AccountListPage>
     super.dispose();
   }
 
+  Future<void> _fetchUsersFromBackend({int? targetPage}) async {
+    if (!_hasBackendSession) return;
+    final nextPage = targetPage ?? _currentPage;
+    setState(() {
+      _usingBackend = true;
+      _isLoading = true;
+      _hasError = false;
+    });
+
+    try {
+      String? statusParam;
+      if (_selectedStatus == 'Aktif') statusParam = 'active';
+      if (_selectedStatus == 'Nonaktif') statusParam = 'inactive';
+
+      final result = await UserManagementService.shared.getUsers(
+        page: nextPage,
+        limit: _pageLimit,
+        search: _searchController.text.trim(),
+        roles: _selectedRoles.toList(),
+        status: statusParam,
+        includeArchived: _showArchived,
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _allAccounts
+          ..clear()
+          ..addAll(result.items.map(UserAccountItem.fromBackend));
+        _currentPage = result.page;
+        _totalPages = result.totalPages < 1 ? 1 : result.totalPages;
+        _totalAccountsFromBackend = result.total;
+        _isLoading = false;
+        _hasError = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _hasError = true;
+      });
+    }
+  }
+
   // Realtime debounce search
   void _onSearchChanged(String _) {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 250), () {
-      setState(() {});
+      if (!mounted) return;
+      if (_usingBackend) {
+        _fetchUsersFromBackend(targetPage: 1);
+      } else {
+        setState(() {
+          _currentPage = 1;
+        });
+      }
     });
   }
 
   // List akun yang telah difilter
   List<UserAccountItem> get _filteredAccounts {
     if (_isLoading || _hasError) return [];
+    if (_usingBackend) return List.unmodifiable(_allAccounts);
 
     final query = _searchController.text.trim().toLowerCase();
     return _allAccounts.where((account) {
@@ -293,7 +557,33 @@ class _AccountListPageState extends State<AccountListPage>
     }).toList();
   }
 
+  int get _computedTotalAccounts =>
+      _usingBackend ? _totalAccountsFromBackend : _filteredAccounts.length;
+
+  int get _computedTotalPages {
+    if (_usingBackend) {
+      return _totalPages < 1 ? 1 : _totalPages;
+    }
+    if (_filteredAccounts.isEmpty) return 1;
+    return (_filteredAccounts.length / _pageLimit).ceil();
+  }
+
+  List<UserAccountItem> get _pagedAccounts {
+    if (_usingBackend) return _filteredAccounts;
+    final items = _filteredAccounts;
+    if (items.isEmpty) return const [];
+    final safePage = _currentPage.clamp(1, _computedTotalPages);
+    final start = (safePage - 1) * _pageLimit;
+    if (start >= items.length) return const [];
+    final end = (start + _pageLimit).clamp(0, items.length);
+    return items.sublist(start, end);
+  }
+
   void _retryLoadData() {
+    if (_hasBackendSession) {
+      _fetchUsersFromBackend(targetPage: _currentPage);
+      return;
+    }
     setState(() {
       _isLoading = true;
       _hasError = false;
@@ -371,12 +661,8 @@ class _AccountListPageState extends State<AccountListPage>
                             _buildKpiSummaryCards(isWide),
                             const SizedBox(height: 24),
 
-                            // Tabel Akun (Header, Rows, Empty, Loading, Error)
+                            // Tabel Akun (Header, Rows, Empty, Loading, Error, & Pagination Footer)
                             _buildAccountTable(isWide),
-                            const SizedBox(height: 20),
-
-                            // Pagination & Info Menampilkan Akun
-                            _buildPaginationSection(isWide),
                             const SizedBox(height: 40),
                           ],
                         ),
@@ -863,9 +1149,14 @@ class _AccountListPageState extends State<AccountListPage>
           MaterialPageRoute(builder: (_) => const AddStaffAccountPage()),
         );
         if (result != null) {
-          setState(() {
-            _allAccounts.insert(0, result);
-          });
+          if (_usingBackend) {
+            _fetchUsersFromBackend(targetPage: 1);
+          } else {
+            setState(() {
+              _allAccounts.insert(0, result);
+              _currentPage = 1;
+            });
+          }
         }
       },
       icon: const Icon(Icons.add_rounded, size: 18, color: Colors.white),
@@ -974,7 +1265,12 @@ class _AccountListPageState extends State<AccountListPage>
               ? GestureDetector(
                   onTap: () {
                     _searchController.clear();
-                    setState(() {});
+                    setState(() {
+                      _currentPage = 1;
+                    });
+                    if (_usingBackend) {
+                      _fetchUsersFromBackend(targetPage: 1);
+                    }
                   },
                   child: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 10),
@@ -1085,7 +1381,15 @@ class _AccountListPageState extends State<AccountListPage>
                     ),
                     if (_selectedRoles.isNotEmpty)
                       GestureDetector(
-                        onTap: () => setState(() => _selectedRoles.clear()),
+                        onTap: () {
+                          setState(() {
+                            _selectedRoles.clear();
+                            _currentPage = 1;
+                          });
+                          if (_usingBackend) {
+                            _fetchUsersFromBackend(targetPage: 1);
+                          }
+                        },
                         child: Text(
                           'Reset',
                           style: GoogleFonts.poppins(
@@ -1110,7 +1414,9 @@ class _AccountListPageState extends State<AccountListPage>
                       } else {
                         _selectedRoles.add(role);
                       }
+                      _currentPage = 1;
                     });
+                    if (_usingBackend) _fetchUsersFromBackend(targetPage: 1);
                   },
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -1135,7 +1441,11 @@ class _AccountListPageState extends State<AccountListPage>
                                 } else {
                                   _selectedRoles.remove(role);
                                 }
+                                _currentPage = 1;
                               });
+                              if (_usingBackend) {
+                                _fetchUsersFromBackend(targetPage: 1);
+                              }
                             },
                           ),
                         ),
@@ -1193,7 +1503,13 @@ class _AccountListPageState extends State<AccountListPage>
             DropdownMenuItem(value: 'Nonaktif', child: Text('Nonaktif')),
           ],
           onChanged: (val) {
-            if (val != null) setState(() => _selectedStatus = val);
+            if (val != null) {
+              setState(() {
+                _selectedStatus = val;
+                _currentPage = 1;
+              });
+              if (_usingBackend) _fetchUsersFromBackend(targetPage: 1);
+            }
           },
         ),
       ),
@@ -1238,7 +1554,11 @@ class _AccountListPageState extends State<AccountListPage>
               activeColor: primaryPurple,
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               onChanged: (val) {
-                setState(() => _showArchived = val);
+                setState(() {
+                  _showArchived = val;
+                  _currentPage = 1;
+                });
+                if (_usingBackend) _fetchUsersFromBackend(targetPage: 1);
               },
             ),
           ),
@@ -1413,8 +1733,10 @@ class _AccountListPageState extends State<AccountListPage>
             _buildErrorState()
           else if (_filteredAccounts.isEmpty)
             _buildEmptyState()
-          else
-            _buildAccountRows(_filteredAccounts),
+          else ...[
+            _buildAccountRows(_pagedAccounts),
+            _buildPaginationSection(isWide),
+          ],
         ],
       ),
     );
@@ -1904,115 +2226,182 @@ class _AccountListPageState extends State<AccountListPage>
   }
 
   // ===========================================================================
-  // PAGINATION & INFO FOOTER
+  // PAGINATION & INFO FOOTER (KONSISTEN DENGAN DATA MASTER LAINNYA · 20 DATA/HAL)
   // ===========================================================================
 
   Widget _buildPaginationSection(bool isWide) {
-    final visibleCount = _filteredAccounts.length;
-    final totalAccounts = _showArchived ? 134 : 120;
+    final totalAccounts = _computedTotalAccounts;
+    final totalPages = _computedTotalPages;
+    final currentPage = _currentPage.clamp(1, totalPages);
+    final pagedItems = _pagedAccounts;
 
-    if (isWide) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // Info "Menampilkan 1-20 dari 134 akun" di kiri bawah
-          Text(
-            'Menampilkan 1-$visibleCount dari $totalAccounts akun',
-            style: GoogleFonts.poppins(
-              fontSize: 13,
-              fontWeight: FontWeight.w400,
-              color: textMuted,
-            ),
-          ),
+    final startIdx =
+        pagedItems.isEmpty ? 0 : ((currentPage - 1) * _pageLimit) + 1;
+    final endIdx =
+        pagedItems.isEmpty ? 0 : startIdx + pagedItems.length - 1;
 
-          // Nomor halaman di tengah/kanan bawah tabel
-          _buildPaginationNumbers(),
-        ],
-      );
-    } else {
-      return Column(
-        children: [
-          Text(
-            'Menampilkan 1-$visibleCount dari $totalAccounts akun',
-            style: GoogleFonts.poppins(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w400,
-              color: textMuted,
+    final infoText = Text(
+      totalAccounts == 0
+          ? 'Menampilkan 0 akun'
+          : 'Menampilkan $startIdx–$endIdx dari $totalAccounts akun',
+      style: GoogleFonts.poppins(
+        fontSize: 12.5,
+        color: textMuted,
+      ),
+    );
+
+    final controls = _buildPaginationControls(
+      currentPage: currentPage,
+      totalPages: totalPages,
+    );
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(
+        horizontal: isWide ? 24 : 16,
+        vertical: 16,
+      ),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: Color(0xFFF1F5F9))),
+      ),
+      child: isWide
+          ? Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                infoText,
+                controls,
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                infoText,
+                const SizedBox(height: 10),
+                controls,
+              ],
             ),
-          ),
-          const SizedBox(height: 12),
-          _buildPaginationNumbers(),
-        ],
-      );
+    );
+  }
+
+  void _goToPage(int page) {
+    final target = page.clamp(1, _computedTotalPages);
+    if (target == _currentPage) return;
+    setState(() => _currentPage = target);
+    if (_usingBackend) {
+      _fetchUsersFromBackend(targetPage: target);
     }
   }
 
-  Widget _buildPaginationNumbers() {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+  List<int?> _buildVisiblePageTokens(int currentPage, int totalPages) {
+    if (totalPages <= 7) {
+      return List<int?>.generate(totalPages, (i) => i + 1);
+    }
+    final tokens = <int?>[1];
+    final windowStart = (currentPage - 1).clamp(2, totalPages - 3);
+    final windowEnd = (currentPage + 1).clamp(4, totalPages - 1);
+    if (windowStart > 2) tokens.add(null);
+    for (int p = windowStart; p <= windowEnd; p++) {
+      tokens.add(p);
+    }
+    if (windowEnd < totalPages - 1) tokens.add(null);
+    tokens.add(totalPages);
+    return tokens;
+  }
+
+  Widget _buildPaginationControls({
+    required int currentPage,
+    required int totalPages,
+  }) {
+    final tokens = _buildVisiblePageTokens(currentPage, totalPages);
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        // Panah Kiri (<)
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          icon:
-              const Icon(Icons.chevron_left_rounded, size: 20, color: textDark),
-          onPressed:
-              _currentPage > 1 ? () => setState(() => _currentPage--) : null,
+        _buildPaginationTextButton(
+          label: 'Sebelumnya',
+          enabled: currentPage > 1 && !_isLoading,
+          onTap: () => _goToPage(currentPage - 1),
         ),
-        const SizedBox(width: 4),
-
-        _buildPageNumberItem(1),
-        _buildPageNumberItem(2),
-        _buildPageNumberItem(3),
-
-        // Ellipsis (....)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Text(
-            '....',
-            style: GoogleFonts.poppins(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: textDark,
-            ),
-          ),
-        ),
-
-        _buildPageNumberItem(_totalPages),
-
-        const SizedBox(width: 4),
-        // Panah Kanan (>)
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.chevron_right_rounded,
-              size: 20, color: textDark),
-          onPressed: _currentPage < _totalPages
-              ? () => setState(() => _currentPage++)
-              : null,
+        for (final token in tokens)
+          if (token == null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                '...',
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: textMuted,
+                ),
+              ),
+            )
+          else
+            _buildPageNumberItem(token, isCurrent: token == currentPage),
+        _buildPaginationTextButton(
+          label: 'Berikutnya',
+          enabled: currentPage < totalPages && !_isLoading,
+          onTap: () => _goToPage(currentPage + 1),
         ),
       ],
     );
   }
 
-  Widget _buildPageNumberItem(int pageNumber) {
-    final isActive = _currentPage == pageNumber;
+  Widget _buildPaginationTextButton({
+    required String label,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
     return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: () => setState(() => _currentPage = pageNumber),
+      borderRadius: BorderRadius.circular(8),
+      onTap: enabled ? onTap : null,
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.45,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: cardBorderColor),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.poppins(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: textDark,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPageNumberItem(int pageNumber, {required bool isCurrent}) {
+    const primaryBlue = Color(0xFF1D5CE5);
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: _isLoading || isCurrent ? null : () => _goToPage(pageNumber),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        width: 34,
+        height: 34,
+        alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: isActive
-              ? Colors.black.withValues(alpha: 0.05)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
+          color: isCurrent ? primaryBlue : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isCurrent ? primaryBlue : cardBorderColor,
+          ),
         ),
         child: Text(
           '$pageNumber',
           style: GoogleFonts.poppins(
-            fontSize: 13.5,
-            fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-            color: textDark,
+            fontSize: 12.5,
+            fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+            color: isCurrent ? Colors.white : textDark,
           ),
         ),
       ),
@@ -2024,13 +2413,20 @@ class _AccountListPageState extends State<AccountListPage>
   // ===========================================================================
 
   void _navigateToDetail(UserAccountItem item) async {
+    final currentUserId = (Session.currentUser?['id'] as num?)?.toInt();
+    final isSelf = (currentUserId != null && item.id == currentUserId) ||
+        item.email == 'admin@sekolah.sch.id' ||
+        item.nama == 'Dedi Admin';
+
     final result = await Navigator.push<AccountDetailResult>(
       context,
       MaterialPageRoute(
         builder: (_) => AccountDetailPage(
           data: AccountDetailData(
+            userId: item.id,
+            updatedAt: item.updatedAt,
             nama: item.nama,
-            nisn: item.nisn ?? '0051234504',
+            nisn: item.nisn ?? '-',
             email: item.email,
             status: item.status.toUpperCase(),
             kelas: item.kelas ?? 'XII RPL 1',
@@ -2038,28 +2434,37 @@ class _AccountListPageState extends State<AccountListPage>
             jurusan: item.jurusan ?? 'XII - Rekayasa Perangkat Lunak 1',
             role: item.roles.isNotEmpty ? item.roles.first : 'Siswa',
             roles: item.roles,
-            deskripsiRole: item.deskripsiRole ??
-                (item.roles.contains('Guru Mata Pelajaran') ||
+            lockedRoles: item.lockedRoles.isNotEmpty ? item.lockedRoles : null,
+            deskripsiRole: (item.deskripsiRole != null &&
+                    item.deskripsiRole!.trim().isNotEmpty)
+                ? item.deskripsiRole!
+                : (item.roles.contains('Guru Mata Pelajaran') ||
                         item.roles.contains('Admin')
                     ? 'Hak akses tenaga pendidik / staf untuk mengelola sistem aplikasi E-Absensi.'
                     : 'Hak akses standar siswa untuk melihat kehadiran mandiri, jadwal mata pelajaran, dan riwayat presensi harian.'),
             isRoleLocked: item.isRoleLocked,
             isArchived: item.isArchived,
-            alasanNonaktif: item.status.toLowerCase() == 'nonaktif'
-                ? (item.kelas?.contains('Alumni') == true ? 'Lulus' : 'Lainnya')
-                : null,
-            dinonaktifkanSejak: item.status.toLowerCase() == 'nonaktif'
-                ? '12 Oktober 2026'
-                : null,
-            archivedAtDate: item.isArchived ? '12 November 2026' : null,
-            isAdminSelf: item.email == 'admin@sekolah.sch.id' ||
-                item.nama == 'Dedi Admin',
+            alasanNonaktif: item.inactiveReason ??
+                (item.status.toLowerCase() == 'nonaktif'
+                    ? (item.kelas?.contains('Alumni') == true ? 'Lulus' : 'Lainnya')
+                    : null),
+            dinonaktifkanSejak: item.deactivatedAt ??
+                (item.status.toLowerCase() == 'nonaktif'
+                    ? '12 Oktober 2026'
+                    : null),
+            archivedAtDate: item.archivedAt ??
+                (item.isArchived ? '12 November 2026' : null),
+            isAdminSelf: isSelf,
           ),
         ),
       ),
     );
 
     if (result != null) {
+      if (_usingBackend) {
+        _fetchUsersFromBackend(targetPage: _currentPage);
+        return;
+      }
       setState(() {
         if (result.action == 'deleted') {
           _allAccounts.removeWhere((acc) =>
@@ -2072,10 +2477,12 @@ class _AccountListPageState extends State<AccountListPage>
           if (index != -1) {
             final old = _allAccounts[index];
             _allAccounts[index] = UserAccountItem(
+              id: old.id,
               nama: result.nama,
               username: result.email.split('@').first,
               email: result.email,
               roles: result.roles.isNotEmpty ? result.roles : old.roles,
+              lockedRoles: old.lockedRoles,
               status: result.status.toLowerCase() == 'aktif' ? 'Aktif' : 'Nonaktif',
               isArchived: result.isArchived,
               nisn: old.nisn,
@@ -2083,6 +2490,7 @@ class _AccountListPageState extends State<AccountListPage>
               jurusan: old.jurusan,
               deskripsiRole: old.deskripsiRole,
               isRoleLocked: old.isRoleLocked,
+              updatedAt: old.updatedAt,
             );
           }
         }

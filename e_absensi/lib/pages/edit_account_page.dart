@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../services/auth_service.dart';
+import '../services/user_management_service.dart';
 import '../widgets/app_sidebar.dart';
 
 /// Entrypoint standalone: Memungkinkan file ini dijalankan langsung
@@ -29,14 +31,18 @@ class _StandaloneEditAccountApp extends StatelessWidget {
 
 /// Model data untuk edit akun staf
 class AccountEditData {
+  final int? userId;
   final String nama;
   final String email;
   final String? username;
+  final String? updatedAt;
 
   const AccountEditData({
+    this.userId,
     required this.nama,
     required this.email,
     this.username,
+    this.updatedAt,
   });
 
   static const defaultData = AccountEditData(
@@ -87,6 +93,7 @@ class _EditAccountPageState extends State<EditAccountPage> {
   // State Pesan Error Validasi
   String? _namaError;
   String? _emailError;
+  bool _isSaving = false;
 
   // State Banner Tingkat Form
   late bool _isDataConflict;
@@ -129,12 +136,15 @@ class _EditAccountPageState extends State<EditAccountPage> {
     return RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$').hasMatch(email);
   }
 
-  void _saveAccountChanges() {
-    if (_isAccountDeleted) return;
+  Future<void> _saveAccountChanges() async {
+    if (_isAccountDeleted || _isSaving) return;
 
     final nama = _namaController.text.trim();
     final email = _emailController.text.trim();
     final originalEmail = widget.data.email.trim().toLowerCase();
+    final canCallBackend = widget.data.userId != null &&
+        AuthService.accessToken != null &&
+        AuthService.accessToken!.isNotEmpty;
 
     String? namaErr;
     String? emailErr;
@@ -142,6 +152,8 @@ class _EditAccountPageState extends State<EditAccountPage> {
     // 1. Validasi Nama Lengkap: Dikosongkan
     if (nama.isEmpty) {
       namaErr = 'Nama lengkap wajib diisi';
+    } else if (nama.length < 2) {
+      namaErr = 'Nama lengkap minimal 2 karakter';
     }
 
     // 2. Validasi Email:
@@ -149,7 +161,8 @@ class _EditAccountPageState extends State<EditAccountPage> {
       emailErr = 'Email wajib diisi';
     } else if (!_isValidEmail(email)) {
       emailErr = 'Format email tidak valid';
-    } else if (email.toLowerCase() != originalEmail &&
+    } else if (!canCallBackend &&
+        email.toLowerCase() != originalEmail &&
         _existingEmails.contains(email.toLowerCase())) {
       emailErr = 'Email sudah terdaftar. Gunakan email lain.';
     }
@@ -163,7 +176,81 @@ class _EditAccountPageState extends State<EditAccountPage> {
       return;
     }
 
-    // Berhasil disimpan
+    if (canCallBackend) {
+      setState(() {
+        _isSaving = true;
+        _isDataConflict = false;
+      });
+      try {
+        var updatedAt = widget.data.updatedAt ?? '';
+        if (updatedAt.isEmpty) {
+          final latest =
+              await UserManagementService.shared.getUserById(widget.data.userId!);
+          updatedAt = latest.updatedAt;
+        }
+        final updated = await UserManagementService.shared.updateUser(
+          id: widget.data.userId!,
+          name: nama,
+          email: email,
+          updatedAt: updatedAt,
+        );
+        if (!mounted) return;
+        setState(() => _isSaving = false);
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Perubahan data akun "${updated.name}" berhasil disimpan!'),
+            backgroundColor: successGreen,
+          ),
+        );
+
+        final updatedData = AccountEditData(
+          userId: updated.id,
+          nama: updated.name,
+          email: updated.email,
+          username: updated.email.split('@').first,
+          updatedAt: updated.updatedAt,
+        );
+
+        if (Navigator.canPop(context)) {
+          Navigator.pop(context, updatedData);
+        }
+        return;
+      } on UserAdminApiException catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _isSaving = false;
+          if (e.isStaleData) {
+            _isDataConflict = true;
+          } else if (e.isNotFound) {
+            _isAccountDeleted = true;
+          } else if (e.isEmailAlreadyExists) {
+            _emailError = e.message;
+          } else if (e.field == 'name') {
+            _namaError = e.message;
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: errorRed,
+          ),
+        );
+        return;
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _isSaving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal memperbarui data akun: $e'),
+            backgroundColor: errorRed,
+          ),
+        );
+        return;
+      }
+    }
+
+    // Fallback mode offline / preview tanpa login
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Perubahan data akun "$nama" berhasil disimpan!'),
@@ -172,9 +259,11 @@ class _EditAccountPageState extends State<EditAccountPage> {
     );
 
     final updatedData = AccountEditData(
+      userId: widget.data.userId,
       nama: nama,
       email: email,
       username: email.split('@').first,
+      updatedAt: widget.data.updatedAt,
     );
 
     if (Navigator.canPop(context)) {

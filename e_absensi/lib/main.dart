@@ -7,7 +7,7 @@ import "pages/account_detail_page.dart";
 import "pages/account_list_page.dart";
 import "pages/access_denied_page.dart";
 import "pages/add_staff_account_page.dart";
-import "pages/class_data_page.dart";
+import "pages/attendance_recap_page.dart";
 import "pages/edit_account_page.dart";
 import "pages/manage_role_page.dart";
 import "pages/complete_profile_page.dart";
@@ -15,19 +15,23 @@ import "pages/dashboard_page.dart";
 import "pages/forgot_password_page.dart";
 import "pages/import_schedule_page.dart";
 import "pages/login_page.dart";
+import "pages/my_attendance_history_page.dart";
 import "pages/otp_page.dart";
 import "pages/password_success_page.dart";
 import "pages/register_page.dart";
 import "pages/reset_password_page.dart";
 import "pages/schedule_data_page.dart";
-import "pages/student_data_page.dart";
-import "pages/subject_data_page.dart";
-import "pages/teacher_data_page.dart";
-import "services/dummy_student_service.dart";
-import "services/dummy_teacher_service.dart";
+import "services/attendance_recap_service.dart";
+import "services/auth_service.dart";
+import "services/http_master_data_services.dart";
+import "services/student_attendance_service.dart";
 import "theme/app_colors.dart";
+import "widgets/app_sidebar.dart";
+import "widgets/master_data_navigator.dart";
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AuthService.restoreSession();
   runApp(const EAbsensiApp());
 }
 
@@ -36,12 +40,6 @@ class EAbsensiApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final studentService = DummyStudentApiService.shared;
-    final teacherService = DummyTeacherApiService.shared;
-    final classService = DummyClassApiService.shared;
-    final subjectService = DummySubjectApiService.shared;
-    final academicYearService = DummyAcademicYearApiService.shared;
-
     return MaterialApp(
       title: "E-Absensi",
       debugShowCheckedModeBanner: false,
@@ -51,31 +49,45 @@ class EAbsensiApp extends StatelessWidget {
         textTheme: GoogleFonts.poppinsTextTheme(),
         scaffoldBackgroundColor: const Color(0xFFF5F6FA),
       ),
-      initialRoute: "/jadwal",
+      initialRoute: AuthService.isLoggedIn ? "/beranda" : "/login",
       routes: {
         "/beranda": (_) => const DashboardPage(),
         "/dashboard": (_) => const DashboardPage(),
         "/jadwal": (_) => const ScheduleListPage(),
+        "/rekap-absensi": (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuRekapAbsensi)!,
+        "/absensi-kelas": (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuAbsensiKelas)!,
+        "/surat-diunggah": (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuSuratDiunggah)!,
+        "/tinjau-pengajuan": (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuTinjauIzinSakit)!,
+        "/status-pengajuan": (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuStatusPengajuan)!,
+        "/rekap-export-absensi": (_) => AttendanceRecapPage(
+              apiService: DummyAttendanceRecapApiService.shared,
+              currentRole: SessionRoleHelper.attendanceRecapRole,
+              currentUserName: SessionRoleHelper.currentUserName,
+            ),
+        "/riwayat-absensi": (_) => MyAttendanceHistoryPage(
+              apiService: DummyStudentAttendanceApiService.shared,
+              currentRole: SessionRoleHelper.myAttendanceRole,
+              currentUserName: SessionRoleHelper.currentUserName,
+            ),
         "/import-jadwal": (_) => const ImportSchedulePage(),
-        "/data-siswa": (_) => StudentDataPage(
-              apiService: studentService,
-              classOptions: studentService.allClasses,
+        "/data-siswa": (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuDataSiswa)!,
+        "/data-guru": (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuDataGuru)!,
+        "/data-kelas": (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuDataKelas)!,
+        "/mata-pelajaran": (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuMataPelajaran)!,
+        "/tahun-ajaran": (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuTahunAjaran)!,
+        "/hak-akses": (_) => AccessControlPage(
+              userName: SessionRoleHelper.currentUserName,
             ),
-        "/data-guru": (_) => TeacherDataPage(
-              apiService: teacherService,
-              subjectOptions: teacherService.allSubjects,
-            ),
-        "/data-kelas": (_) => ClassDataPage(
-              apiService: classService,
-              academicYearOptions: classService.allAcademicYears,
-            ),
-        "/mata-pelajaran": (_) => SubjectDataPage(
-              apiService: subjectService,
-            ),
-        "/tahun-ajaran": (_) => AcademicYearDataPage(
-              apiService: academicYearService,
-            ),
-        "/hak-akses": (_) => const AccessControlPage(),
         "/login": (_) => const LoginPage(),
         "/registrasi": (_) => const RegisterPage(),
         "/lupa-sandi": (_) => const ForgotPasswordPage(),

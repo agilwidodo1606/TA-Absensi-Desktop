@@ -35,7 +35,7 @@ class ClassDataPage extends StatefulWidget {
   const ClassDataPage({
     super.key,
     required this.apiService,
-    required this.academicYearOptions,
+    this.academicYearOptions = const [],
     this.currentRole = ClassUserRole.admin,
     this.currentUserName = 'Budi Santoso, S.Kom',
     this.assignedClassIdForStudent = 1,
@@ -66,6 +66,7 @@ class _ClassDataPageState extends State<ClassDataPage>
 
   ClassUserRole _activeRole = ClassUserRole.admin;
   List<ClassItem> _classes = [];
+  List<AcademicYearOption> _academicYearOptions = [];
   int _total = 0;
   int _totalPages = 1;
   int _page = 1;
@@ -83,11 +84,24 @@ class _ClassDataPageState extends State<ClassDataPage>
   void initState() {
     super.initState();
     _activeRole = widget.currentRole;
+    _academicYearOptions = List<AcademicYearOption>.from(
+      widget.academicYearOptions,
+    );
     _shimmerController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1100),
     );
+    _loadAcademicYearOptions();
     _fetchClasses();
+  }
+
+  Future<void> _loadAcademicYearOptions() async {
+    try {
+      final live = await widget.apiService.getAcademicYearOptions();
+      if (mounted && live.isNotEmpty) {
+        setState(() => _academicYearOptions = live);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -745,7 +759,7 @@ class _ClassDataPageState extends State<ClassDataPage>
       value: _selectedYearFilter,
       items: [
         const DropdownMenuItem(value: null, child: Text('Semua Tahun Ajaran')),
-        ...widget.academicYearOptions.map(
+        ..._academicYearOptions.map(
           (y) => DropdownMenuItem<int?>(
             value: y.id,
             child: Text(y.dropdownLabel),
