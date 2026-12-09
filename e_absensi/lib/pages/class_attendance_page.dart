@@ -101,13 +101,25 @@ class _ClassAttendancePageState extends State<ClassAttendancePage> {
   String? _successToastText;
   Timer? _toastTimer;
 
+  DateTime get _todayReference {
+    if (widget.apiService is DummyClassAttendanceApiService) {
+      return DummyClassAttendanceApiService.defaultToday;
+    }
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
   @override
   void initState() {
     super.initState();
-    _startDate = DummyClassAttendanceApiService.defaultToday;
-    _endDate = DummyClassAttendanceApiService.defaultToday;
-    _selectedClass =
-        widget.currentRole.isCrossClassRole ? 'X-1' : widget.assignedClass;
+    _startDate = _todayReference;
+    _endDate = _todayReference;
+    if (widget.apiService is! DummyClassAttendanceApiService) {
+      _selectedClass = 'Semua Kelas';
+    } else {
+      _selectedClass =
+          widget.currentRole.isCrossClassRole ? 'X-1' : widget.assignedClass;
+    }
     if (widget.currentRole.canAccess) {
       _loadAttendance();
     }
@@ -203,12 +215,16 @@ class _ClassAttendancePageState extends State<ClassAttendancePage> {
   }
 
   Future<void> _openEditModal(ClassAttendanceRow row) async {
+    final today = _todayReference;
+    final bool isSameDay = row.date.year == today.year &&
+        row.date.month == today.month &&
+        row.date.day == today.day;
     final bool isPreviousDayTeacherLock =
         widget.currentRole == ClassAttendanceUserRole.guruMapel &&
-        !DummyClassAttendanceApiService.shared.isSameDayAsToday(row.date) &&
-        (widget.apiService is! DummyClassAttendanceApiService ||
-            !(widget.apiService as DummyClassAttendanceApiService)
-                .isSameDayAsToday(row.date));
+        (widget.apiService is DummyClassAttendanceApiService
+            ? !(widget.apiService as DummyClassAttendanceApiService)
+                .isSameDayAsToday(row.date)
+            : !isSameDay);
 
     final updated = await showDialog<ClassAttendanceRow>(
       context: context,

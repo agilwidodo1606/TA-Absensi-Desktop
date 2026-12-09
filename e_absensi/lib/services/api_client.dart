@@ -104,9 +104,85 @@ class ApiResponse<T> {
   }
 }
 
+/// Response unduhan file biner dari backend beserta detail error JSON bila gagal.
+class ApiBinaryResponse {
+  final int statusCode;
+  final List<int>? bytes;
+  final String? filename;
+  final ApiResponse<dynamic>? error;
+
+  const ApiBinaryResponse({
+    required this.statusCode,
+    this.bytes,
+    this.filename,
+    this.error,
+  });
+
+  bool get isSuccess => statusCode >= 200 && statusCode < 300 && bytes != null;
+}
+
 /// Klien HTTP terpusat untuk komunikasi dengan E-Absensi Backend (Go + Gin)
 class ApiClient {
   static String get baseUrl => AuthService.baseUrl;
+
+  /// Hook opsional khusus pengujian agar unit test dapat menyuntikkan MockClient.
+  @visibleForTesting
+  static http.Client? testClient;
+
+  static Future<http.Response> _sendGet(Uri uri, Map<String, String> headers) {
+    final client = testClient;
+    if (client != null) {
+      return client.get(uri, headers: headers);
+    }
+    return http.get(uri, headers: headers);
+  }
+
+  static Future<http.Response> _sendPost(
+    Uri uri,
+    Map<String, String> headers,
+    String? body,
+  ) {
+    final client = testClient;
+    if (client != null) {
+      return client.post(uri, headers: headers, body: body);
+    }
+    return http.post(uri, headers: headers, body: body);
+  }
+
+  static Future<http.Response> _sendPut(
+    Uri uri,
+    Map<String, String> headers,
+    String? body,
+  ) {
+    final client = testClient;
+    if (client != null) {
+      return client.put(uri, headers: headers, body: body);
+    }
+    return http.put(uri, headers: headers, body: body);
+  }
+
+  static Future<http.Response> _sendPatch(
+    Uri uri,
+    Map<String, String> headers,
+    String? body,
+  ) {
+    final client = testClient;
+    if (client != null) {
+      return client.patch(uri, headers: headers, body: body);
+    }
+    return http.patch(uri, headers: headers, body: body);
+  }
+
+  static Future<http.Response> _sendDelete(
+    Uri uri,
+    Map<String, String> headers,
+  ) {
+    final client = testClient;
+    if (client != null) {
+      return client.delete(uri, headers: headers);
+    }
+    return http.delete(uri, headers: headers);
+  }
 
   /// Header otentikasi Bearer JWT
   static Map<String, String> get authHeaders {
@@ -124,9 +200,10 @@ class ApiClient {
   /// Cek konektivitas server backend (/api/status)
   static Future<bool> isBackendAvailable() async {
     try {
-      final res = await http
-          .get(Uri.parse('$baseUrl/api/status'))
-          .timeout(const Duration(seconds: 3));
+      final res = await _sendGet(
+        Uri.parse('$baseUrl/api/status'),
+        const {'Accept': 'application/json'},
+      ).timeout(const Duration(seconds: 3));
       if (res.statusCode == 200) {
         final body = jsonDecode(res.body);
         return body is Map && body['success'] == true;
@@ -147,11 +224,15 @@ class ApiClient {
     try {
       var uri = Uri.parse('$baseUrl$path');
       if (queryParams != null && queryParams.isNotEmpty) {
-        uri = uri.replace(queryParameters: queryParams);
+        uri = uri.replace(
+          queryParameters: queryParams.map(
+            (key, value) => MapEntry(key, value.toString()),
+          ),
+        );
       }
 
       final response =
-          await http.get(uri, headers: authHeaders).timeout(timeout);
+          await _sendGet(uri, authHeaders).timeout(timeout);
 
       return ApiResponse.fromHttpResponse(response, parser: parser);
     } catch (e) {
@@ -171,13 +252,11 @@ class ApiClient {
   }) async {
     try {
       final uri = Uri.parse('$baseUrl$path');
-      final response = await http
-          .post(
-            uri,
-            headers: authHeaders,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(timeout);
+      final response = await _sendPost(
+        uri,
+        authHeaders,
+        body != null ? jsonEncode(body) : null,
+      ).timeout(timeout);
 
       return ApiResponse.fromHttpResponse(response, parser: parser);
     } catch (e) {
@@ -197,13 +276,11 @@ class ApiClient {
   }) async {
     try {
       final uri = Uri.parse('$baseUrl$path');
-      final response = await http
-          .put(
-            uri,
-            headers: authHeaders,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(timeout);
+      final response = await _sendPut(
+        uri,
+        authHeaders,
+        body != null ? jsonEncode(body) : null,
+      ).timeout(timeout);
 
       return ApiResponse.fromHttpResponse(response, parser: parser);
     } catch (e) {
@@ -223,13 +300,11 @@ class ApiClient {
   }) async {
     try {
       final uri = Uri.parse('$baseUrl$path');
-      final response = await http
-          .patch(
-            uri,
-            headers: authHeaders,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(timeout);
+      final response = await _sendPatch(
+        uri,
+        authHeaders,
+        body != null ? jsonEncode(body) : null,
+      ).timeout(timeout);
 
       return ApiResponse.fromHttpResponse(response, parser: parser);
     } catch (e) {
@@ -248,8 +323,7 @@ class ApiClient {
   }) async {
     try {
       final uri = Uri.parse('$baseUrl$path');
-      final response =
-          await http.delete(uri, headers: authHeaders).timeout(timeout);
+      final response = await _sendDelete(uri, authHeaders).timeout(timeout);
 
       return ApiResponse.fromHttpResponse(response, parser: parser);
     } catch (e) {
@@ -308,23 +382,67 @@ class ApiClient {
     }
   }
 
+  /// Download File Binary dengan status & error JSON terstruktur (export Excel/PDF/lampiran).
+  static Future<ApiBinaryResponse> download(
+    String path, {
+    Map<String, dynamic>? queryParams,
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    try {
+      var uri = Uri.parse('$baseUrl$path');
+      if (queryParams != null && queryParams.isNotEmpty) {
+        uri = uri.replace(
+          queryParameters: queryParams.map(
+            (key, value) => MapEntry(key, value.toString()),
+          ),
+        );
+      }
+
+      final headers = <String, String>{'Accept': '*/*'};
+      final token = AuthService.accessToken;
+      if (token != null && token.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $token';
+      }
+
+      final response = await _sendGet(uri, headers).timeout(timeout);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final disposition = response.headers['content-disposition'] ?? '';
+        String? filename;
+        final match = RegExp(
+          r'filename[^;=\n]*=((["\x27]).*?\2|[^;\n]*)',
+          caseSensitive: false,
+        ).firstMatch(disposition);
+        if (match != null) {
+          filename = match.group(1)?.replaceAll('"', '').replaceAll("'", '').trim();
+        }
+        return ApiBinaryResponse(
+          statusCode: response.statusCode,
+          bytes: response.bodyBytes,
+          filename: filename,
+        );
+      }
+
+      return ApiBinaryResponse(
+        statusCode: response.statusCode,
+        error: ApiResponse.fromHttpResponse(response),
+      );
+    } catch (e) {
+      debugPrint('[ApiClient Download Error] $path: $e');
+      return ApiBinaryResponse(
+        statusCode: 500,
+        error: ApiResponse.error(
+          message: 'Gagal terhubung ke backend ($e)',
+        ),
+      );
+    }
+  }
+
   /// Download File Binary (GET /schedules/template, export, dll)
   static Future<List<int>?> downloadBytes(
     String path, {
     Duration timeout = const Duration(seconds: 15),
   }) async {
-    try {
-      final uri = Uri.parse('$baseUrl$path');
-      final response =
-          await http.get(uri, headers: authHeaders).timeout(timeout);
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        return response.bodyBytes;
-      }
-      return null;
-    } catch (e) {
-      debugPrint('[ApiClient Download Error] $path: $e');
-      return null;
-    }
+    final res = await download(path, timeout: timeout);
+    return res.isSuccess ? res.bytes : null;
   }
 }

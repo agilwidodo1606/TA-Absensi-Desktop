@@ -213,10 +213,10 @@ void main() {
       // Role switcher TIDAK tampil di mode produksi
       expect(find.textContaining('Simulasi Role'), findsNothing);
 
-      // Sidebar Gema + Data Siswa + Data Guru (tanpa Tahun Ajaran Aktif)
+      // Sidebar + Siswa + Guru (tanpa Tahun Ajaran Aktif)
       expect(find.text('Manajemen akun'), findsOneWidget);
-      expect(find.text('Data Siswa'), findsOneWidget);
-      expect(find.text('Data Guru'), findsWidgets);
+      expect(find.text('Siswa'), findsOneWidget);
+      expect(find.text('Guru'), findsWidgets);
       expect(find.text('Tahun Ajaran Aktif'), findsNothing);
 
       // Header tanpa mini breadcrumb dobel, sementara menu sidebar Beranda tampil

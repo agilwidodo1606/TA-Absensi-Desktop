@@ -13,9 +13,11 @@ import '../pages/leave_review_page.dart';
 import '../pages/login_page.dart';
 import '../pages/my_attendance_history_page.dart';
 import '../pages/my_leave_status_page.dart';
+import '../pages/my_teaching_attendance_page.dart';
 import '../pages/schedule_data_page.dart';
 import '../pages/student_data_page.dart';
 import '../pages/subject_data_page.dart';
+import '../pages/teacher_attendance_page.dart';
 import '../pages/teacher_data_page.dart';
 import '../pages/uploaded_letters_page.dart';
 import '../services/attendance_recap_service.dart';
@@ -23,10 +25,15 @@ import '../services/auth_service.dart';
 import '../services/class_attendance_service.dart';
 import '../services/dummy_student_service.dart';
 import '../services/dummy_teacher_service.dart';
+import '../services/http_epic5_services.dart';
+import '../services/http_epic6_services.dart';
 import '../services/http_master_data_services.dart';
 import '../services/leave_review_service.dart';
 import '../services/my_leave_status_service.dart';
+import '../services/my_teaching_attendance_service.dart';
+import '../services/session.dart';
 import '../services/student_attendance_service.dart';
+import '../services/teacher_attendance_service.dart';
 import '../services/uploaded_letter_service.dart';
 import 'app_sidebar.dart';
 
@@ -51,40 +58,73 @@ class MasterDataNavigator {
         return const ScheduleListPage();
       case AppSidebar.menuAbsensiKelas:
         return ClassAttendancePage(
-          apiService: DummyClassAttendanceApiService.shared,
+          apiService: useBackend
+              ? HttpClassAttendanceApiService.shared
+              : DummyClassAttendanceApiService.shared,
           currentRole: SessionRoleHelper.classAttendanceRole,
+          currentTeacherId: useBackend
+              ? (Session.currentUser?['id']?.toString() ?? '')
+              : 'teacher_1',
           currentUserName: SessionRoleHelper.currentUserName,
         );
       case AppSidebar.menuRekapAbsensi:
         final role = SessionRoleHelper.studentRole;
         if (role == StudentUserRole.siswa || role == StudentUserRole.siswaInti) {
           return MyAttendanceHistoryPage(
-            apiService: DummyStudentAttendanceApiService.shared,
+            apiService: useBackend
+                ? HttpStudentAttendanceApiService.shared
+                : DummyStudentAttendanceApiService.shared,
             currentRole: SessionRoleHelper.myAttendanceRole,
             currentUserName: SessionRoleHelper.currentUserName,
           );
         }
         return AttendanceRecapPage(
-          apiService: DummyAttendanceRecapApiService.shared,
+          apiService: useBackend
+              ? HttpAttendanceRecapApiService.shared
+              : DummyAttendanceRecapApiService.shared,
           currentRole: SessionRoleHelper.attendanceRecapRole,
           currentUserName: SessionRoleHelper.currentUserName,
         );
       case AppSidebar.menuSuratDiunggah:
         return UploadedLettersPage(
-          apiService: DummyUploadedLetterApiService.shared,
+          apiService: useBackend
+              ? HttpUploadedLetterApiService.shared
+              : DummyUploadedLetterApiService.shared,
           currentRole: SessionRoleHelper.uploadedLetterViewerRole,
           currentUserName: SessionRoleHelper.currentUserName,
         );
       case AppSidebar.menuTinjauIzinSakit:
         return LeaveReviewPage(
-          apiService: DummyLeaveReviewApiService.shared,
+          apiService: useBackend
+              ? HttpLeaveReviewApiService.shared
+              : DummyLeaveReviewApiService.shared,
           currentRole: SessionRoleHelper.leaveReviewRole,
           currentUserName: SessionRoleHelper.currentUserName,
         );
       case AppSidebar.menuStatusPengajuan:
         return MyLeaveStatusPage(
-          apiService: DummyMyLeaveStatusApiService.shared,
+          apiService: useBackend
+              ? HttpMyLeaveStatusApiService.shared
+              : DummyMyLeaveStatusApiService.shared,
           currentRole: SessionRoleHelper.myAttendanceRole,
+          currentUserName: SessionRoleHelper.currentUserName,
+        );
+      case AppSidebar.menuKehadiranGuru:
+        final myTeachingRole = SessionRoleHelper.myTeachingAttendanceRole;
+        if (myTeachingRole == MyTeachingAttendanceUserRole.guruMapel) {
+          return MyTeachingAttendancePage(
+            apiService: useBackend
+                ? HttpMyTeachingAttendanceApiService.shared
+                : DummyMyTeachingAttendanceApiService.shared,
+            currentRole: myTeachingRole,
+            currentUserName: SessionRoleHelper.currentUserName,
+          );
+        }
+        return TeacherAttendancePage(
+          apiService: useBackend
+              ? HttpTeacherAttendanceApiService.shared
+              : DummyTeacherAttendanceApiService.shared,
+          currentRole: SessionRoleHelper.teacherAttendanceRole,
           currentUserName: SessionRoleHelper.currentUserName,
         );
       case AppSidebar.menuImportJadwal:
@@ -92,6 +132,7 @@ class MasterDataNavigator {
       case AppSidebar.menuManajemenAkun:
         return const AccountListPage();
       case AppSidebar.menuDataSiswa:
+      case 'Data Siswa':
         final dummyStudent = DummyStudentApiService.shared;
         return StudentDataPage(
           apiService:
@@ -102,6 +143,7 @@ class MasterDataNavigator {
           enableRoleSwitcher: enableRoleSwitcher,
         );
       case AppSidebar.menuDataGuru:
+      case 'Data Guru':
         final dummyTeacher = DummyTeacherApiService.shared;
         return TeacherDataPage(
           apiService:
@@ -112,6 +154,7 @@ class MasterDataNavigator {
           enableRoleSwitcher: enableRoleSwitcher,
         );
       case AppSidebar.menuDataKelas:
+      case 'Data Kelas':
         final dummyClass = DummyClassApiService.shared;
         return ClassDataPage(
           apiService: useBackend ? HttpClassApiService.shared : dummyClass,
@@ -145,6 +188,7 @@ class MasterDataNavigator {
           enableRoleSwitcher: enableRoleSwitcher,
         );
       case AppSidebar.menuKeluar:
+      case 'Keluar Sistem':
         AuthService.clearSession();
         return const LoginPage();
       default:

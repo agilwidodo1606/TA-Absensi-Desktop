@@ -137,7 +137,7 @@ class _UploadedLettersPageState extends State<UploadedLettersPage> {
   Future<void> _pickDateFilter() async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDate ?? DateTime(2026, 11, 27),
+      initialDate: _selectedDate ?? DateTime.now(),
       firstDate: DateTime(2024, 1, 1),
       lastDate: DateTime(2030, 12, 31),
     );

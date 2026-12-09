@@ -190,9 +190,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Sidebar Gema + 1 menu Data Siswa (tanpa Tahun Ajaran Aktif)
+      // Sidebar + menu Siswa (tanpa Tahun Ajaran Aktif)
       expect(find.text('Manajemen akun'), findsOneWidget);
-      expect(find.text('Data Siswa'), findsWidgets);
+      expect(find.text('Siswa'), findsWidgets);
       expect(find.text('Tahun Ajaran Aktif'), findsNothing);
 
       // Data Page 1 sesuai spesifikasi Daftar Siswa
@@ -383,9 +383,9 @@ void main() {
 
       expect(find.text('Daftar Akun'), findsOneWidget);
       expect(find.text('Manajemen akun'), findsOneWidget);
-      expect(find.text('Data Siswa'), findsOneWidget);
+      expect(find.text('Siswa'), findsWidgets);
 
-      await tester.tap(find.text('Data Siswa'));
+      await tester.tap(find.text('Siswa').first);
       await tester.pumpAndSettle();
 
       expect(find.byType(StudentDataPage), findsOneWidget);

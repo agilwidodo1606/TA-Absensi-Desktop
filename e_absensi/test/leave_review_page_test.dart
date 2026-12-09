@@ -38,10 +38,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Judul, badge menunggu tindakan, badge sidebar menu, F5.9 widget
+      // Judul, badge menunggu tindakan, F5.9 widget
       expect(find.text('Tinjau Pengajuan Izin/Sakit'), findsAtLeastNWidgets(2));
       expect(find.text('3 Menunggu Tindakan'), findsOneWidget);
-      expect(find.text('3'), findsOneWidget); // Badge angka di sidebar menu
       expect(find.text('Sedang Izin / Sakit Hari Ini:'), findsOneWidget);
       expect(find.text('• Ahmad Fauzi (Sakit)'), findsOneWidget);
       expect(find.text('Lihat Pengajuan Draft ↓'), findsOneWidget);

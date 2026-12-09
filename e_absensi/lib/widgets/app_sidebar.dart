@@ -2,8 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../services/leave_review_service.dart';
-
 /// Reusable Sidebar Navigation E-Absensi.
 ///
 /// Mengikuti desain sidebar terbaru:
@@ -11,8 +9,8 @@ import '../services/leave_review_service.dart';
 /// - Active pill slate-blue `#6D83A2` dengan teks & ikon putih
 /// - Logo kotak putih di kiri atas (tanpa teks brand di sampingnya)
 /// - Menu: Beranda, Jadwal, Rekap absensi, Kegiatan sekolah, Kehadiran guru,
-///   Rekap jurnal, grup expandable `Data master` (Manajemen akun, Data Siswa,
-///   Data Guru, Data Kelas), Hak akses, Migrasi, Log aktivitas.
+///   Rekap jurnal, grup expandable `Data master` (Siswa, Guru, Kelas,
+///   Mata Pelajaran, Tahun Ajaran), Manajemen akun, Migrasi, Log aktivitas.
 class AppSidebar extends StatefulWidget {
   static const Color sidebarBg = Color(0xFF2B2446);
   static const Color sidebarActivePill = Color(0xFF6D83A2);
@@ -32,15 +30,15 @@ class AppSidebar extends StatefulWidget {
   static const String menuKehadiranGuru = 'Kehadiran guru';
   static const String menuRekapJurnal = 'Rekap jurnal';
   static const String menuManajemenAkun = 'Manajemen akun';
-  static const String menuDataSiswa = 'Data Siswa';
-  static const String menuDataGuru = 'Data Guru';
-  static const String menuDataKelas = 'Data Kelas';
+  static const String menuDataSiswa = 'Siswa';
+  static const String menuDataGuru = 'Guru';
+  static const String menuDataKelas = 'Kelas';
   static const String menuMataPelajaran = 'Mata Pelajaran';
   static const String menuTahunAjaran = 'Tahun Ajaran';
   static const String menuHakAkses = 'Hak akses';
   static const String menuMigrasi = 'Migrasi';
   static const String menuLogAktivitas = 'Log aktivitas';
-  static const String menuKeluar = 'Keluar Sistem';
+  static const String menuKeluar = 'Keluar';
 
   final String selectedMenu;
   final ValueChanged<String> onSelectMenu;
@@ -143,30 +141,9 @@ class _AppSidebarState extends State<AppSidebar> {
                       widget.selectedMenu == 'Jadwal Pelajaran',
                 ),
                 _buildMenuItem(
-                  icon: Icons.how_to_reg_outlined,
-                  title: AppSidebar.menuAbsensiKelas,
-                  isActive: widget.selectedMenu == AppSidebar.menuAbsensiKelas,
-                ),
-                _buildMenuItem(
                   icon: Icons.description_outlined,
                   title: AppSidebar.menuRekapAbsensi,
                   isActive: widget.selectedMenu == AppSidebar.menuRekapAbsensi,
-                ),
-                ValueListenableBuilder<int>(
-                  valueListenable: widget.pendingDraftCountListenable ??
-                      DummyLeaveReviewApiService.shared.pendingCountListenable,
-                  builder: (_, count, __) => _buildMenuItem(
-                    icon: Icons.fact_check_outlined,
-                    title: AppSidebar.menuTinjauIzinSakit,
-                    isActive:
-                        widget.selectedMenu == AppSidebar.menuTinjauIzinSakit,
-                    badgeCount: count > 0 ? count : null,
-                  ),
-                ),
-                _buildMenuItem(
-                  icon: Icons.folder_copy_outlined,
-                  title: AppSidebar.menuSuratDiunggah,
-                  isActive: widget.selectedMenu == AppSidebar.menuSuratDiunggah,
                 ),
                 _buildMenuItem(
                   icon: Icons.assignment_turned_in_outlined,
@@ -184,12 +161,6 @@ class _AppSidebarState extends State<AppSidebar> {
                   title: AppSidebar.menuRekapJurnal,
                   isActive: widget.selectedMenu == AppSidebar.menuRekapJurnal,
                 ),
-                _buildMenuItem(
-                  icon: Icons.assignment_outlined,
-                  title: AppSidebar.menuStatusPengajuan,
-                  isActive:
-                      widget.selectedMenu == AppSidebar.menuStatusPengajuan,
-                ),
                 const SizedBox(height: 6),
 
                 // Grup Menu Expandable: Data master
@@ -197,51 +168,57 @@ class _AppSidebarState extends State<AppSidebar> {
                   icon: Icons.layers_outlined,
                   title: 'Data master',
                   isExpanded: _isDataMasterExpanded,
+                  hasActiveChild: const {
+                    AppSidebar.menuDataSiswa,
+                    AppSidebar.menuDataGuru,
+                    AppSidebar.menuDataKelas,
+                    AppSidebar.menuMataPelajaran,
+                    AppSidebar.menuTahunAjaran,
+                  }.contains(widget.selectedMenu),
                   onToggle: () => setState(
                     () => _isDataMasterExpanded = !_isDataMasterExpanded,
                   ),
                   children: [
                     _buildMenuItem(
-                      icon: Icons.manage_accounts_outlined,
-                      title: AppSidebar.menuManajemenAkun,
-                      isActive:
-                          widget.selectedMenu == AppSidebar.menuManajemenAkun,
-                    ),
-                    _buildMenuItem(
                       icon: Icons.school_outlined,
                       title: AppSidebar.menuDataSiswa,
                       isActive: widget.selectedMenu == AppSidebar.menuDataSiswa,
+                      isSubItem: true,
                     ),
                     _buildMenuItem(
                       icon: Icons.person_outline_rounded,
                       title: AppSidebar.menuDataGuru,
                       isActive: widget.selectedMenu == AppSidebar.menuDataGuru,
+                      isSubItem: true,
                     ),
                     _buildMenuItem(
                       icon: Icons.meeting_room_outlined,
                       title: AppSidebar.menuDataKelas,
                       isActive: widget.selectedMenu == AppSidebar.menuDataKelas,
+                      isSubItem: true,
                     ),
                     _buildMenuItem(
                       icon: Icons.auto_stories_outlined,
                       title: AppSidebar.menuMataPelajaran,
                       isActive:
                           widget.selectedMenu == AppSidebar.menuMataPelajaran,
+                      isSubItem: true,
                     ),
                     _buildMenuItem(
                       icon: Icons.calendar_month_outlined,
                       title: AppSidebar.menuTahunAjaran,
                       isActive:
                           widget.selectedMenu == AppSidebar.menuTahunAjaran,
+                      isSubItem: true,
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
 
                 _buildMenuItem(
-                  icon: Icons.shield_outlined,
-                  title: AppSidebar.menuHakAkses,
-                  isActive: widget.selectedMenu == AppSidebar.menuHakAkses,
+                  icon: Icons.manage_accounts_outlined,
+                  title: AppSidebar.menuManajemenAkun,
+                  isActive: widget.selectedMenu == AppSidebar.menuManajemenAkun,
                 ),
                 _buildMenuItem(
                   icon: Icons.swap_horiz_rounded,
@@ -284,7 +261,7 @@ class _AppSidebarState extends State<AppSidebar> {
                       const SizedBox(width: 12),
                       Flexible(
                         child: Text(
-                          'Keluar Sistem',
+                          AppSidebar.menuKeluar,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(
                             fontSize: 13,
@@ -308,15 +285,25 @@ class _AppSidebarState extends State<AppSidebar> {
     required IconData icon,
     required String title,
     bool isActive = false,
+    bool isSubItem = false,
     int? badgeCount,
   }) {
+    final horizontalPadding = isSubItem ? 10.0 : 12.0;
+    final verticalPadding = isSubItem ? 7.5 : 8.5;
+    final iconSize = isSubItem ? 16.0 : 18.0;
+    final iconGap = isSubItem ? 10.0 : 12.0;
+    final fontSize = isSubItem ? 12.5 : 13.0;
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: () => widget.onSelectMenu(title),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8.5),
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPadding,
+            vertical: verticalPadding,
+          ),
           margin: const EdgeInsets.symmetric(vertical: 1.5),
           decoration: BoxDecoration(
             color: isActive ? AppSidebar.sidebarActivePill : Colors.transparent,
@@ -326,16 +313,16 @@ class _AppSidebarState extends State<AppSidebar> {
             children: [
               Icon(
                 icon,
-                size: 18,
+                size: iconSize,
                 color: isActive ? Colors.white : AppSidebar.sidebarTextMuted,
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: iconGap),
               Expanded(
                 child: Text(
                   title,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
-                    fontSize: 13,
+                    fontSize: fontSize,
                     fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
                     color:
                         isActive ? Colors.white : AppSidebar.sidebarTextMuted,
@@ -374,9 +361,13 @@ class _AppSidebarState extends State<AppSidebar> {
     required IconData icon,
     required String title,
     required bool isExpanded,
+    bool hasActiveChild = false,
     required VoidCallback onToggle,
     required List<Widget> children,
   }) {
+    final parentColor =
+        hasActiveChild ? Colors.white : AppSidebar.sidebarTextMuted;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -390,7 +381,7 @@ class _AppSidebarState extends State<AppSidebar> {
               margin: const EdgeInsets.symmetric(vertical: 2),
               child: Row(
                 children: [
-                  Icon(icon, size: 18, color: AppSidebar.sidebarTextMuted),
+                  Icon(icon, size: 18, color: parentColor),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -398,8 +389,9 @@ class _AppSidebarState extends State<AppSidebar> {
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.poppins(
                         fontSize: 13,
-                        fontWeight: FontWeight.w400,
-                        color: AppSidebar.sidebarTextMuted,
+                        fontWeight:
+                            hasActiveChild ? FontWeight.w500 : FontWeight.w400,
+                        color: parentColor,
                       ),
                     ),
                   ),
@@ -408,14 +400,27 @@ class _AppSidebarState extends State<AppSidebar> {
                         ? Icons.keyboard_arrow_down_rounded
                         : Icons.keyboard_arrow_right_rounded,
                     size: 18,
-                    color: AppSidebar.sidebarTextMuted,
+                    color: parentColor,
                   ),
                 ],
               ),
             ),
           ),
         ),
-        if (isExpanded) Column(children: children),
+        if (isExpanded)
+          Container(
+            margin: const EdgeInsets.only(left: 20, top: 2, bottom: 4),
+            padding: const EdgeInsets.only(left: 10),
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  width: 1.5,
+                ),
+              ),
+            ),
+            child: Column(children: children),
+          ),
       ],
     );
   }

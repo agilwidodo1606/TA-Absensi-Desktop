@@ -95,12 +95,47 @@ class _AttendanceRecapPageState extends State<AttendanceRecapPage> {
   String? _asyncFileName;
   Timer? _asyncJobTimer;
 
+  DateTime get _monthStartRef {
+    if (widget.apiService is DummyAttendanceRecapApiService) {
+      return DummyAttendanceRecapApiService.defaultMonthStart;
+    }
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, 1);
+  }
+
+  DateTime get _monthEndRef {
+    if (widget.apiService is DummyAttendanceRecapApiService) {
+      return DummyAttendanceRecapApiService.defaultMonthEnd;
+    }
+    final now = DateTime.now();
+    return DateTime(now.year, now.month + 1, 0);
+  }
+
+  DateTime get _weekStartRef {
+    if (widget.apiService is DummyAttendanceRecapApiService) {
+      return DummyAttendanceRecapApiService.defaultWeekStart;
+    }
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return today.subtract(Duration(days: today.weekday - 1));
+  }
+
+  DateTime get _weekEndRef {
+    if (widget.apiService is DummyAttendanceRecapApiService) {
+      return DummyAttendanceRecapApiService.defaultWeekEnd;
+    }
+    return _weekStartRef.add(const Duration(days: 6));
+  }
+
   @override
   void initState() {
     super.initState();
-    _startDate = DummyAttendanceRecapApiService.defaultMonthStart;
-    _endDate = DummyAttendanceRecapApiService.defaultMonthEnd;
-    _selectedClass = widget.currentRole.isCrossClassRole ? 'Semua Kelas' : 'X-1';
+    _startDate = _monthStartRef;
+    _endDate = _monthEndRef;
+    _selectedClass = (widget.apiService is DummyAttendanceRecapApiService &&
+            !widget.currentRole.isCrossClassRole)
+        ? 'X-1'
+        : 'Semua Kelas';
     if (widget.currentRole.canAccess) {
       _loadRecap();
     }
@@ -168,11 +203,11 @@ class _AttendanceRecapPageState extends State<AttendanceRecapPage> {
       _activePreset = preset;
       _dateRangeError = null;
       if (preset == RecapRangePreset.mingguIni) {
-        _startDate = DummyAttendanceRecapApiService.defaultWeekStart;
-        _endDate = DummyAttendanceRecapApiService.defaultWeekEnd;
+        _startDate = _weekStartRef;
+        _endDate = _weekEndRef;
       } else {
-        _startDate = DummyAttendanceRecapApiService.defaultMonthStart;
-        _endDate = DummyAttendanceRecapApiService.defaultMonthEnd;
+        _startDate = _monthStartRef;
+        _endDate = _monthEndRef;
       }
     });
     _loadRecap();

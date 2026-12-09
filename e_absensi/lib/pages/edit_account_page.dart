@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../services/auth_service.dart';
 import '../services/user_management_service.dart';
 import '../widgets/app_sidebar.dart';
+import '../widgets/master_data_navigator.dart';
 
 /// Entrypoint standalone: Memungkinkan file ini dijalankan langsung
 /// dengan perintah: `flutter run -t lib/pages/edit_account_page.dart`
@@ -73,8 +74,6 @@ class EditAccountPage extends StatefulWidget {
 class _EditAccountPageState extends State<EditAccountPage> {
   // Warna tema konsisten dengan dashboard E-Absensi
   static const Color sidebarBg = Color(0xFF221C38);
-  static const Color sidebarActivePill = Color(0xFF383153);
-  static const Color sidebarTextMuted = Color(0xFF9E9AA8);
   static const Color pageBg = Color(0xFFF5F6FA);
   static const Color cardBorderColor = Color(0xFFE5E7EB);
   static const Color textDark = Color(0xFF1E1B2E);
@@ -83,8 +82,6 @@ class _EditAccountPageState extends State<EditAccountPage> {
   static const Color primaryPurple = Color(0xFF6C4AB6);
   static const Color successGreen = Color(0xFF16A34A);
   static const Color errorRed = Color(0xFFDC2626);
-
-  String _selectedMenu = 'Manajemen akun';
 
   // Form Controllers
   late final TextEditingController _namaController;
@@ -280,15 +277,31 @@ class _EditAccountPageState extends State<EditAccountPage> {
 
         return Scaffold(
           backgroundColor: pageBg,
-          drawer: (isWide || hideSidebar) ? null : _buildSidebarDrawer(context),
+          drawer: (isWide || hideSidebar)
+              ? null
+              : AppSidebarDrawer(
+                  selectedMenu: AppSidebar.menuManajemenAkun,
+                  onSelectMenu: (menu) => MasterDataNavigator.navigate(
+                    context,
+                    menu,
+                    currentMenu: AppSidebar.menuManajemenAkun,
+                  ),
+                ),
           body: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Sidebar Navigation Kiri
               if (isWide && !hideSidebar)
                 SizedBox(
-                  width: 250,
-                  child: _buildSidebarContent(context),
+                  width: AppSidebar.sidebarWidth,
+                  child: AppSidebar(
+                    selectedMenu: AppSidebar.menuManajemenAkun,
+                    onSelectMenu: (menu) => MasterDataNavigator.navigate(
+                      context,
+                      menu,
+                      currentMenu: AppSidebar.menuManajemenAkun,
+                    ),
+                  ),
                 ),
 
               // Area Konten Utama Kanan
@@ -432,262 +445,6 @@ class _EditAccountPageState extends State<EditAccountPage> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  // ===========================================================================
-  // SIDEBAR
-  // ===========================================================================
-
-  Widget _buildSidebarDrawer(BuildContext context) {
-    return Drawer(
-      backgroundColor: sidebarBg,
-      child: SafeArea(
-        child: _buildSidebarContent(context),
-      ),
-    );
-  }
-
-  Widget _buildSidebarContent(BuildContext context) {
-    return Container(
-      color: sidebarBg,
-      child: Column(
-        children: [
-          // Logo & Nama Brand
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
-            child: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(9),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.15),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  padding: const EdgeInsets.all(6),
-                  child: Image.asset(
-                    'assets/images/logo_emblem_transparent.png',
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Icon(
-                      Icons.dashboard_customize_rounded,
-                      color: sidebarBg,
-                      size: 20,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  'E- Absensi',
-                  style: GoogleFonts.poppins(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Menu Navigasi
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              children: [
-                _buildMenuItem(
-                  icon: Icons.grid_view_rounded,
-                  title: 'Dashboard',
-                ),
-                _buildMenuItem(
-                  icon: Icons.calendar_today_outlined,
-                  title: 'Jadwal',
-                ),
-                _buildMenuItem(
-                  icon: Icons.assignment_outlined,
-                  title: 'Rekap absensi',
-                ),
-                _buildMenuItem(
-                  icon: Icons.verified_outlined,
-                  title: 'Kegiatan sekolah',
-                ),
-                _buildMenuItem(
-                  icon: Icons.badge_outlined,
-                  title: 'Kehadiran guru',
-                ),
-                _buildMenuItem(
-                  icon: Icons.menu_book_outlined,
-                  title: 'Rekap jurnal',
-                ),
-                const SizedBox(height: 8),
-
-                // Data Master Group
-                _buildExpandableGroup(
-                  icon: Icons.dns_outlined,
-                  title: 'Data master',
-                  isExpanded: true,
-                  children: [
-                    _buildSubMenuItem(
-                      icon: Icons.manage_accounts_outlined,
-                      title: 'Manajemen akun',
-                      isActive: _selectedMenu == 'Manajemen akun',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-
-                _buildMenuItem(
-                  icon: Icons.shield_outlined,
-                  title: 'Hak akses',
-                ),
-                _buildMenuItem(
-                  icon: Icons.swap_horiz_rounded,
-                  title: 'Migrasi',
-                ),
-                _buildMenuItem(
-                  icon: Icons.insights_rounded,
-                  title: 'Log aktivitas',
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMenuItem({
-    required IconData icon,
-    required String title,
-    bool isActive = false,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => setState(() => _selectedMenu = title),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          margin: const EdgeInsets.symmetric(vertical: 2),
-          decoration: BoxDecoration(
-            color: isActive ? sidebarActivePill : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: isActive ? Colors.white : sidebarTextMuted,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13.5,
-                    fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
-                    color: isActive ? Colors.white : sidebarTextMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildExpandableGroup({
-    required IconData icon,
-    required String title,
-    required bool isExpanded,
-    required List<Widget> children,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          child: Row(
-            children: [
-              Icon(icon, size: 19, color: sidebarTextMuted),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w400,
-                    color: sidebarTextMuted,
-                  ),
-                ),
-              ),
-              Icon(
-                isExpanded
-                    ? Icons.keyboard_arrow_down_rounded
-                    : Icons.keyboard_arrow_right_rounded,
-                size: 18,
-                color: sidebarTextMuted,
-              ),
-            ],
-          ),
-        ),
-        if (isExpanded)
-          Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: Column(children: children),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildSubMenuItem({
-    required IconData icon,
-    required String title,
-    required bool isActive,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => setState(() => _selectedMenu = title),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          margin: const EdgeInsets.symmetric(vertical: 2),
-          decoration: BoxDecoration(
-            color: isActive ? sidebarActivePill : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: isActive ? Colors.white : sidebarTextMuted,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.poppins(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: isActive ? Colors.white : sidebarTextMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

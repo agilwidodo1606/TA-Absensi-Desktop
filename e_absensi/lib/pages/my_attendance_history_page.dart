@@ -119,11 +119,21 @@ class _MyAttendanceHistoryPageState extends State<MyAttendanceHistoryPage> {
   }
 
   void _initDefaultPeriod() {
-    _startDate = DateTime(2024, 10, 1);
-    _endDate = DateTime(2024, 10, 31);
-    _displayedMonth = DateTime(2024, 10, 1);
-    _selectedDate = DummyStudentAttendanceApiService.defaultTodayReference;
-    _selectedPreset = _QuickRangePreset.october2024;
+    if (widget.apiService is DummyStudentAttendanceApiService) {
+      _startDate = DateTime(2024, 10, 1);
+      _endDate = DateTime(2024, 10, 31);
+      _displayedMonth = DateTime(2024, 10, 1);
+      _selectedDate = DummyStudentAttendanceApiService.defaultTodayReference;
+      _selectedPreset = _QuickRangePreset.october2024;
+    } else {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      _startDate = DateTime(now.year, now.month, 1);
+      _endDate = DateTime(now.year, now.month + 1, 0);
+      _displayedMonth = DateTime(now.year, now.month, 1);
+      _selectedDate = today;
+      _selectedPreset = _QuickRangePreset.custom;
+    }
   }
 
   Future<void> _loadAttendance() async {

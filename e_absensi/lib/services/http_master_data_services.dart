@@ -8,6 +8,8 @@ import 'session.dart';
 import 'student_attendance_service.dart';
 import 'student_service.dart';
 import 'subject_service.dart';
+import 'my_teaching_attendance_service.dart';
+import 'teacher_attendance_service.dart';
 import 'teacher_service.dart';
 import 'uploaded_letter_service.dart';
 
@@ -137,6 +139,34 @@ class SessionRoleHelper {
     if (_has('guru_mapel')) return ClassAttendanceUserRole.guruMapel;
     if (_has('siswa_inti')) return ClassAttendanceUserRole.siswaInti;
     return ClassAttendanceUserRole.siswa;
+  }
+
+  static TeacherAttendanceUserRole get teacherAttendanceRole {
+    if (_roleNames.isEmpty || _has('admin')) {
+      return TeacherAttendanceUserRole.admin;
+    }
+    if (_has('waka_kurikulum')) return TeacherAttendanceUserRole.wakaKurikulum;
+    if (_has('waka_kesiswaan')) return TeacherAttendanceUserRole.wakaKesiswaan;
+    if (_has('wali_kelas')) return TeacherAttendanceUserRole.waliKelas;
+    if (_has('guru_mapel')) return TeacherAttendanceUserRole.guruMapel;
+    if (_has('siswa_inti')) return TeacherAttendanceUserRole.siswaInti;
+    return TeacherAttendanceUserRole.siswa;
+  }
+
+  static MyTeachingAttendanceUserRole get myTeachingAttendanceRole {
+    if (_has('guru_mapel')) return MyTeachingAttendanceUserRole.guruMapel;
+    if (_roleNames.isEmpty || _has('admin')) {
+      return MyTeachingAttendanceUserRole.admin;
+    }
+    if (_has('waka_kurikulum')) {
+      return MyTeachingAttendanceUserRole.wakaKurikulum;
+    }
+    if (_has('waka_kesiswaan')) {
+      return MyTeachingAttendanceUserRole.wakaKesiswaan;
+    }
+    if (_has('wali_kelas')) return MyTeachingAttendanceUserRole.waliKelas;
+    if (_has('siswa_inti')) return MyTeachingAttendanceUserRole.siswaInti;
+    return MyTeachingAttendanceUserRole.siswa;
   }
 }
 

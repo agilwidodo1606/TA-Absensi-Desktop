@@ -158,9 +158,9 @@ void main() {
 
       expect(find.textContaining('Simulasi Role'), findsNothing);
       expect(find.text('Manajemen akun'), findsOneWidget);
-      expect(find.text('Data Siswa'), findsOneWidget);
-      expect(find.text('Data Guru'), findsOneWidget);
-      expect(find.text('Data Kelas'), findsWidgets);
+      expect(find.text('Siswa'), findsOneWidget);
+      expect(find.text('Guru'), findsOneWidget);
+      expect(find.text('Kelas'), findsWidgets);
       expect(find.text('Tahun Ajaran Aktif'), findsNothing);
 
       expect(find.text('X IPA 1'), findsOneWidget);

@@ -18,9 +18,16 @@ import 'pages/access_control_page.dart';
 import 'pages/attendance_recap_page.dart';
 import 'pages/dashboard_page.dart';
 import 'pages/my_attendance_history_page.dart';
+import 'pages/my_teaching_attendance_page.dart';
+import 'pages/teacher_attendance_recap_page.dart';
 import 'services/attendance_recap_service.dart';
+import 'services/auth_service.dart';
+import 'services/http_epic5_services.dart';
+import 'services/http_epic6_services.dart';
 import 'services/http_master_data_services.dart';
+import 'services/my_teaching_attendance_service.dart';
 import 'services/student_attendance_service.dart';
+import 'services/teacher_attendance_service.dart';
 import 'widgets/app_sidebar.dart';
 import 'widgets/master_data_navigator.dart';
 
@@ -47,13 +54,33 @@ class App extends StatelessWidget {
             MasterDataNavigator.buildPageForMenu(AppSidebar.menuTinjauIzinSakit)!,
         '/status-pengajuan': (_) =>
             MasterDataNavigator.buildPageForMenu(AppSidebar.menuStatusPengajuan)!,
+        '/kehadiran-guru': (_) =>
+            MasterDataNavigator.buildPageForMenu(AppSidebar.menuKehadiranGuru)!,
+        '/riwayat-kehadiran-saya': (_) => MyTeachingAttendancePage(
+              apiService: AuthService.isLoggedIn
+                  ? HttpMyTeachingAttendanceApiService.shared
+                  : DummyMyTeachingAttendanceApiService.shared,
+              currentRole: SessionRoleHelper.myTeachingAttendanceRole,
+              currentUserName: SessionRoleHelper.currentUserName,
+            ),
+        '/rekap-kehadiran-guru': (_) => TeacherAttendanceRecapPage(
+              apiService: AuthService.isLoggedIn
+                  ? HttpTeacherAttendanceApiService.shared
+                  : DummyTeacherAttendanceApiService.shared,
+              currentRole: SessionRoleHelper.teacherAttendanceRole,
+              currentUserName: SessionRoleHelper.currentUserName,
+            ),
         '/rekap-export-absensi': (_) => AttendanceRecapPage(
-              apiService: DummyAttendanceRecapApiService.shared,
+              apiService: AuthService.isLoggedIn
+                  ? HttpAttendanceRecapApiService.shared
+                  : DummyAttendanceRecapApiService.shared,
               currentRole: SessionRoleHelper.attendanceRecapRole,
               currentUserName: SessionRoleHelper.currentUserName,
             ),
         '/riwayat-absensi': (_) => MyAttendanceHistoryPage(
-              apiService: DummyStudentAttendanceApiService.shared,
+              apiService: AuthService.isLoggedIn
+                  ? HttpStudentAttendanceApiService.shared
+                  : DummyStudentAttendanceApiService.shared,
               currentRole: SessionRoleHelper.myAttendanceRole,
               currentUserName: SessionRoleHelper.currentUserName,
             ),

@@ -58,9 +58,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Sidebar Gema + menu baru Data Siswa tepat di bawah Manajemen akun
+      // Sidebar + menu Siswa
       expect(find.text('Manajemen akun'), findsOneWidget);
-      expect(find.text('Data Siswa'), findsWidgets);
+      expect(find.text('Siswa'), findsWidgets);
 
       // Konten utama sesuai spesifikasi Daftar Siswa
       expect(find.text('Daftar Siswa'), findsOneWidget);

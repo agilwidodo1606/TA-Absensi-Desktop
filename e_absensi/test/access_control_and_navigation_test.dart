@@ -92,15 +92,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(StudentDataPage), findsOneWidget);
 
-    // Data Siswa -> Data Guru
-    await tapAndWait(find.text('Data Guru').first);
+    // Siswa -> Guru
+    await tapAndWait(find.text('Guru').first);
     expect(find.byType(TeacherDataPage), findsOneWidget);
 
-    // Data Guru -> Data Kelas
-    await tapAndWait(find.text('Data Kelas').first);
+    // Guru -> Kelas
+    await tapAndWait(find.text('Kelas').first);
     expect(find.byType(ClassDataPage), findsOneWidget);
 
-    // Data Kelas -> Mata Pelajaran
+    // Kelas -> Mata Pelajaran
     await tapAndWait(find.text('Mata Pelajaran').first);
     expect(find.byType(SubjectDataPage), findsOneWidget);
 
@@ -108,16 +108,12 @@ void main() {
     await tapAndWait(find.text('Tahun Ajaran').first);
     expect(find.byType(AcademicYearDataPage), findsOneWidget);
 
-    // Tahun Ajaran -> Hak akses
-    await tapAndWait(find.text('Hak akses').first, ms: 300);
-    expect(find.byType(AccessControlPage), findsOneWidget);
-
-    // Hak akses -> Manajemen akun
+    // Tahun Ajaran -> Manajemen akun
     await tapAndWait(find.text('Manajemen akun').first, ms: 900);
     expect(find.byType(AccountListPage), findsOneWidget);
 
-    // Manajemen akun -> Data Siswa (offline mode: tampilkan data dummy, bukan error koneksi backend)
-    await tapAndWait(find.text('Data Siswa').first);
+    // Manajemen akun -> Siswa (offline mode: tampilkan data dummy, bukan error koneksi backend)
+    await tapAndWait(find.text('Siswa').first);
     expect(find.byType(StudentDataPage), findsOneWidget);
     expect(find.text('Ahmad Fauzan Ramadhan'), findsOneWidget);
     expect(find.textContaining('Gagal terhubung ke backend'), findsNothing);
