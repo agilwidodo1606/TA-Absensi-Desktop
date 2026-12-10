@@ -10,29 +10,76 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'package:e_absensi/pages/access_denied_page.dart';
+import 'package:e_absensi/pages/complete_profile_page.dart';
 import 'package:e_absensi/pages/register_page.dart';
 import 'package:e_absensi/pages/student_data_page.dart';
 import 'package:e_absensi/pages/student_detail_page.dart';
 import 'package:e_absensi/services/dummy_student_service.dart';
+import 'package:e_absensi/theme/app_colors.dart';
 
 void main() {
   setUpAll(() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
-  testWidgets('Register page renders correctly', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  testWidgets('Register page renders without Google button',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     await tester.pumpWidget(
       const MaterialApp(
         home: RegisterPage(),
       ),
     );
 
-    // Verify the register form title is displayed.
     expect(find.text('Buat Akun Baru'), findsOneWidget);
-
-    // Verify the register button is displayed.
     expect(find.text('Daftar Sekarang'), findsOneWidget);
+    expect(find.text('Daftar dengan Google'), findsNothing);
+    expect(find.text('Masuk dengan Google'), findsNothing);
+    expect(find.text('atau'), findsNothing);
+  });
+
+  testWidgets('CompleteProfilePage matches design and enables button on 10-digit NISN',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: CompleteProfilePage(
+          googleName: 'Muhammad Rizky',
+          googleEmail: 'violitta@gmail.com',
+        ),
+      ),
+    );
+
+    expect(find.text('Lengkapi Data'), findsOneWidget);
+    expect(find.text('Masuk ke akun Anda untuk melanjutkan'), findsOneWidget);
+    expect(find.text('Nama Lengkap'), findsOneWidget);
+    expect(find.text('Surel'), findsOneWidget);
+    expect(find.text('NISN'), findsOneWidget);
+    expect(find.text('Muhammad Rizky'), findsOneWidget);
+    expect(find.text('violitta@gmail.com'), findsOneWidget);
+    expect(find.byIcon(Icons.lock_rounded), findsOneWidget);
+    expect(find.text('Nama dan email diambil dari akun Google Anda.'), findsNothing);
+    expect(find.text('Kembali ke halaman masuk'), findsNothing);
+
+    final btnBefore = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
+    expect(btnBefore.style?.backgroundColor?.resolve({}), const Color(0xFFBDBBBE));
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Masukkan nomor induk siswa nasional'),
+      '1234567890',
+    );
+    await tester.pump();
+
+    final btnAfter = tester.widget<ElevatedButton>(find.byType(ElevatedButton));
+    expect(btnAfter.style?.backgroundColor?.resolve({}), AppColors.navy);
   });
 
   group('Modul Data Master Siswa (Epic 3 - F3.1)', () {

@@ -162,8 +162,8 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
     }
   }
 
-  bool get _allFieldsFilled =>
-      _namaC.text.trim().isNotEmpty && _nisnC.text.isNotEmpty;
+  bool get _isReadyToSubmit =>
+      _namaMsg(_namaC.text).isEmpty && _nisnMsg(_nisnC.text).isEmpty;
 
   // ====== UI ======
 
@@ -171,7 +171,7 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
     final heading = Column(
       children: [
         Text(
-          'Lengkapi Data Anda',
+          'Lengkapi Data',
           textAlign: TextAlign.center,
           style: GoogleFonts.poppins(
             fontSize: 24,
@@ -180,58 +180,28 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
           ),
         ),
         const SizedBox(height: 4),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Text(
-            'Lengkapi informasi berikut untuk menyelesaikan pendaftaran akun Anda',
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            style: GoogleFonts.poppins(
-              fontSize: 14,
-              fontWeight: FontWeight.w400,
-              color: const Color(0xFFB5B5BA),
-            ),
+        Text(
+          'Masuk ke akun Anda untuk melanjutkan',
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          style: GoogleFonts.poppins(
+            fontSize: 15,
+            fontWeight: FontWeight.w400,
+            color: const Color(0xFFB5B5BA),
           ),
         ),
       ],
-    );
-
-    // Info box: data dari Google
-    final googleInfoBox = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF0EDFF),
-        border: Border.all(color: const Color(0xFFD4CCFF)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.info_outline, size: 18, color: Color(0xFF5B3FBF)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Nama dan email diambil dari akun Google Anda.',
-              style: GoogleFonts.poppins(
-                fontSize: 12,
-                color: const Color(0xFF5B3FBF),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         heading,
-        const SizedBox(height: 24),
-        googleInfoBox,
-        const SizedBox(height: 20),
+        const SizedBox(height: 36),
 
         // ── Nama Lengkap ──
         AuthTextField(
-          label: 'Nama lengkap',
+          label: 'Nama Lengkap',
           hint: 'Masukkan nama lengkap',
           icon: Icons.person_outline_rounded,
           controller: _namaC,
@@ -248,9 +218,9 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
         ),
         const SizedBox(height: 16),
 
-        // ── Email (Read-only) ──
+        // ── Surel (Read-only) ──
         _ReadOnlyEmailField(
-          label: 'Email',
+          label: 'Surel',
           email: widget.googleEmail,
         ),
         const SizedBox(height: 16),
@@ -283,35 +253,8 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
           text: 'Selesaikan Pendaftaran',
           loading: _loading,
           backgroundColor:
-              _allFieldsFilled ? AppColors.navy : const Color(0xFFBDBBBE),
+              _isReadyToSubmit ? AppColors.navy : const Color(0xFFBDBBBE),
           onPressed: _submit,
-        ),
-        const SizedBox(height: 20),
-
-        // ── Kembali ke login ──
-        Center(
-          child: TextButton.icon(
-            onPressed: () {
-              if (Navigator.canPop(context)) {
-                Navigator.pop(context);
-              } else {
-                Navigator.pushReplacementNamed(context, '/login');
-              }
-            },
-            icon: const Icon(Icons.arrow_back_rounded, size: 16),
-            label: Text(
-              'Kembali ke halaman masuk',
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: const Color(0xFF1E1B2E),
-              ),
-            ),
-            style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFF1E1B2E),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            ),
-          ),
         ),
       ],
     );
@@ -339,7 +282,7 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
                 ),
                 Expanded(
                   child: Align(
-                    alignment: const Alignment(0, -0.5),
+                    alignment: const Alignment(0, -0.75),
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.symmetric(
                         vertical: 24,
@@ -374,7 +317,7 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
   }
 }
 
-/// Widget kolom email read-only dengan ikon gembok kecil.
+/// Widget kolom surel read-only dengan ikon gembok di sisi kanan.
 class _ReadOnlyEmailField extends StatelessWidget {
   final String label;
   final String email;
@@ -389,43 +332,31 @@ class _ReadOnlyEmailField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Label + ikon gembok
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Row(
-            children: [
-              Text(
-                label,
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: const Color(0xFF1E1B2E),
-                ),
-              ),
-              const SizedBox(width: 6),
-              const Icon(
-                Icons.lock_rounded,
-                size: 14,
-                color: Color(0xFFB5B5BA),
-              ),
-            ],
+          child: Text(
+            label,
+            style: GoogleFonts.poppins(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF1E1B2E),
+            ),
           ),
         ),
-        // Field read-only
         Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
-            color: const Color(0xFFF5F5F7),
+            color: Colors.white,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFE2E2E6), width: 1.2),
+            border: Border.all(color: const Color(0xFFD2D1D6), width: 1.2),
           ),
           child: Row(
             children: [
               const Icon(
                 Icons.mail_outline_rounded,
                 size: 20,
-                color: Color(0xFFB5B5BA),
+                color: Color(0xFF6B7280),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -439,9 +370,9 @@ class _ReadOnlyEmailField extends StatelessWidget {
                 ),
               ),
               const Icon(
-                Icons.lock_outline_rounded,
-                size: 16,
-                color: Color(0xFFB5B5BA),
+                Icons.lock_rounded,
+                size: 17,
+                color: Color(0xFF6B7280),
               ),
             ],
           ),

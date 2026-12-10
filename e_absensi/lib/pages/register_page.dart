@@ -312,10 +312,6 @@ class _RegisterPageState extends State<RegisterPage> {
               _allFieldsFilled ? AppColors.navy : const Color(0xFFBDBBBE),
         ),
         const SizedBox(height: 18),
-        const SeparatorOr(),
-        const SizedBox(height: 14),
-        const GoogleButton(text: 'Daftar dengan Google'),
-        const SizedBox(height: 18),
         Center(
           child: Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -323,7 +319,7 @@ class _RegisterPageState extends State<RegisterPage> {
               Text(
                 'Sudah punya akun? ',
                 style: GoogleFonts.poppins(
-                  fontSize: 12,
+                  fontSize: 14,
                   fontWeight: FontWeight.w400,
                   color: const Color(0xFFB5B5BA),
                 ),
@@ -347,7 +343,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     : Text(
                         'Masuk',
                         style: GoogleFonts.poppins(
-                          fontSize: 12,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: const Color(0xFF1E1B2E),
                         ),
